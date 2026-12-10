@@ -20,6 +20,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
  * rather than guessed — is the thing a general-purpose library asks you to
  * configure anyway.
  */
+/** The fewest rows the window ever holds, when the list has that many. */
+const FLOOR = 60;
+
 export function useWindowedRows({ keys, estimate = 44, overscan = 10 }) {
   const scrollRef = useRef(null);
   const count = keys.length;
@@ -63,7 +66,7 @@ export function useWindowedRows({ keys, estimate = 44, overscan = 10 }) {
     return y;
   };
 
-  const [range, setRange] = useState({ start: 0, end: Math.min(count, 60) });
+  const [range, setRange] = useState({ start: 0, end: Math.min(count, FLOOR) });
 
   /*
    * Clamped against the count as it is now. Typing in the search box can take
@@ -117,16 +120,24 @@ export function useWindowedRows({ keys, estimate = 44, overscan = 10 }) {
       }
 
       /*
-       * The window is always the screen plus twice the overscan. At the top
-       * of the list there is nothing to hold above, so the whole allowance
-       * goes below — which is what the first version did too, and what a
-       * short catalogue relies on: all of it rendered, scrolled or not.
+       * The window is the screen plus twice the overscan, and never fewer
+       * rows than the first paint draws. At the top of the list there is
+       * nothing to hold above, so the whole allowance goes below.
+       *
+       * The floor is what keeps the slice the same size on every machine.
+       * A window counted in screens is counted in row heights, and a row's
+       * height is whatever the fonts make of its name: the same catalogue
+       * fit thirty-five rows on one computer and twenty-eight on another,
+       * and anything that looked for the thirtieth row in the page found it
+       * on one and not the other. Sixty rows is a few screens' worth, which
+       * is cheap, and a short catalogue is rendered whole, scrolled or not.
        */
       const above = Math.min(first, overscan);
+      const start = first - above;
       setRange((prev) => {
         const next = {
-          start: first - above,
-          end: Math.min(count, last + overscan * 2 - above),
+          start,
+          end: Math.min(count, Math.max(last + overscan * 2 - above, start + FLOOR)),
         };
         return prev.start === next.start && prev.end === next.end ? prev : next;
       });
