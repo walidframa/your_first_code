@@ -396,7 +396,10 @@ function Sheet({ order, items, tenders, rate, totalLbp, changeText, reprint, t }
       )}
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[28rem] border-collapse text-sm">
+        {/* The minimum is for paper and desks. On a phone the lines become
+            cards (TableCards.jsx), and a 28rem floor would only have made the
+            receipt scroll sideways inside its own window. */}
+        <table className="w-full border-collapse text-sm sm:min-w-[28rem]">
           <thead>
             <tr className="border-y border-slate-300 text-left text-[11px] tracking-wide text-slate-500 uppercase">
               <th className="w-8 py-2 pr-2 text-right font-semibold">#</th>

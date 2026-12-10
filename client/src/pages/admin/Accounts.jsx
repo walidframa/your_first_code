@@ -339,15 +339,22 @@ export default function Accounts() {
             {/* Who to chase, and who to pay. The two questions the balances
                 exist to answer, answered without opening anything. */}
             {(debtors.length > 0 || creditors.length > 0) && (
-              <div className="mb-5 grid gap-3 lg:grid-cols-2">
+              /*
+               * `grid-cols-1` and not the bare grid: a bare grid track is as
+               * wide as its content wants, and a card whose longest line is a
+               * trading establishment's full name beside two currencies was
+               * 482 pixels wide on a 390-pixel phone, with the rest of the
+               * page scrolling sideways to keep up.
+               */
+              <div className="mb-5 grid grid-cols-1 gap-3 lg:grid-cols-2">
                 {[
                   ['Who owes you', debtors, '/admin/customers', 'text-emerald-700'],
                   ['Who you owe', creditors, '/admin/suppliers', 'text-red-600'],
                 ].map(([title, rows, to, tone]) => (
-                  <Card key={title}>
-                    <div className="flex items-baseline justify-between border-b border-slate-100 px-5 py-3">
+                  <Card key={title} className="min-w-0">
+                    <div className="flex items-baseline justify-between gap-3 border-b border-slate-100 px-5 py-3">
                       <p className="font-medium text-slate-900">{title}</p>
-                      <Link to={to} className="text-xs font-medium text-brand-700 hover:underline">
+                      <Link to={to} className="shrink-0 text-xs font-medium text-brand-700 hover:underline">
                         Open the ledger
                       </Link>
                     </div>
@@ -356,12 +363,17 @@ export default function Accounts() {
                     ) : (
                       <ul className="divide-y divide-rule">
                         {rows.slice(0, 6).map((r) => (
-                          <li key={r.id} className="flex items-center justify-between px-5 py-2.5 text-sm">
-                            <span className="truncate text-slate-700">{r.name}</span>
-                            <span className={cx('tnum shrink-0 font-semibold', tone)}>
+                          <li key={r.id} className="flex items-center justify-between gap-3 px-5 py-2.5 text-sm">
+                            {/* The whole name, wrapped if it must be: who owes
+                                is the fact this card exists to show. */}
+                            <span className="min-w-0 text-slate-700 wrap-anywhere">{r.name}</span>
+                            <span className={cx('tnum shrink-0 text-end font-semibold', tone)}>
                               {money(r.balance)}
                               {rate > 0 && (
-                                <span className="ml-2 text-xs font-normal text-slate-400">
+                                /* Under the dollars on a phone, beside them
+                                   from `sm` up: side by side they were the
+                                   line that did not fit. */
+                                <span className="block text-xs font-normal text-slate-400 sm:ml-2 sm:inline">
                                   {lbp(Math.round(r.balance * rate))}
                                 </span>
                               )}
