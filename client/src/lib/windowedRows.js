@@ -116,10 +116,17 @@ export function useWindowedRows({ keys, estimate = 44, overscan = 10 }) {
         last += 1;
       }
 
+      /*
+       * The window is always the screen plus twice the overscan. At the top
+       * of the list there is nothing to hold above, so the whole allowance
+       * goes below — which is what the first version did too, and what a
+       * short catalogue relies on: all of it rendered, scrolled or not.
+       */
+      const above = Math.min(first, overscan);
       setRange((prev) => {
         const next = {
-          start: Math.max(0, first - overscan),
-          end: Math.min(count, last + overscan),
+          start: first - above,
+          end: Math.min(count, last + overscan * 2 - above),
         };
         return prev.start === next.start && prev.end === next.end ? prev : next;
       });
