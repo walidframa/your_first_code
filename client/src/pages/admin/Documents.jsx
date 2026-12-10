@@ -2112,7 +2112,9 @@ function DocumentDetail({ id, onClose, onChanged, onDeleted, onConverted }) {
         * checking an invoice actually does.
         */}
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[30rem] border-collapse text-sm">
+        {/* The minimum is for paper and desks; on a phone the lines become
+            cards (TableCards.jsx) and a floor would only make them scroll. */}
+        <table className="w-full border-collapse text-sm sm:min-w-[30rem]">
           <thead>
             <tr className="border-y border-slate-300 text-left text-[11px] tracking-wide text-slate-500 uppercase">
               <th className="w-8 py-2 pr-2 text-right font-semibold">#</th>

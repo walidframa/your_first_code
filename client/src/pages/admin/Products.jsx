@@ -764,18 +764,30 @@ export default function Products() {
        * can use it and a product name can always use more. Left to itself the
        * name took a third of the window and pushed stock and margin off the
        * right-hand edge — the two figures somebody opens this screen to read.
-       * The name truncates; the numbers cannot.
+       * The numbers cannot wrap; the name can, and does.
+       *
+       * It used to be cut off with an ellipsis instead, which turned "ACEFAST
+       * D18 CAR WIRELESS CHARGER MAGNETIC HOLDER WITH FAST CHARGE 15W" into
+       * "ACEFAST D18 CAR WIRELESS C…" — and a shop that stocks six ACEFAST car
+       * chargers cannot tell them apart by their first four words. A long name
+       * takes a second line; the windowing measures each row for exactly that.
+       *
+       * `min-w` as well as `w`, because a table that is asked to fit its
+       * container takes the room from whichever column can give it up — and
+       * a column whose text can wrap can give up nearly all of it. Without the
+       * floor, a wide catalogue squeezed the name to 220 pixels and wrapped
+       * "COVER SOLAR BATTERY" while the number columns kept every pixel.
        */
-      width: 'w-[17rem] max-w-[17rem]',
+      width: 'w-[17rem] min-w-[17rem] max-w-[17rem]',
       cell: (p) => (
         <div className="flex items-center gap-2 sm:gap-3">
           <ProductThumb product={p} size="sm" />
           <div className="min-w-0">
-            <p className="flex items-center gap-2 truncate font-medium text-slate-800">
+            <p className="flex flex-wrap items-center gap-x-2 font-medium text-slate-800 wrap-anywhere">
               {p.name}
               {!p.active && <Badge tone="neutral">Archived</Badge>}
             </p>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-slate-400 wrap-anywhere">
               {p.sku}
               {p.supplier ? ` · ${p.supplier}` : ''}
             </p>
@@ -1009,8 +1021,8 @@ export default function Products() {
         className="flex w-full items-start justify-between gap-3 text-start"
       >
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium text-slate-800">{p.name}</span>
-          <span className="block truncate text-xs text-slate-500">
+          <span className="block font-medium text-slate-800 wrap-anywhere">{p.name}</span>
+          <span className="block text-xs text-slate-500 wrap-anywhere">
             {[p.sku, p.category_name].filter(Boolean).join(' · ') || '—'}
           </span>
         </span>
@@ -1126,7 +1138,7 @@ export default function Products() {
    * thousands of elements otherwise, and the screen goes sticky under the
    * scroll. See lib/windowedRows.js.
    */
-  const rows = useWindowedRows({ count: visible.length });
+  const rows = useWindowedRows({ keys: visible.map((p) => p.id) });
 
   /*
    * The search's own totals. Worked out from the rows on screen rather than
@@ -1491,9 +1503,14 @@ export default function Products() {
             />
           ) : (
             <div ref={rows.scrollRef} className="min-h-0 flex-1 overflow-auto">
-              <table
-                className={cx('w-full text-sm', narrow && 'no-cards')}
-              >
+              {/*
+                * `table-fixed` on a phone: the one column is the screen's
+                * width and the names wrap inside it. Left to size itself the
+                * table grew to whatever the longest name measured on one
+                * line — 664 pixels on a 390-pixel screen — and the whole
+                * catalogue had to be dragged sideways to read a price.
+                */}
+              <table className={cx('w-full text-sm', narrow && 'no-cards table-fixed')}>
                 {/*
                   * Two rows of heading, because the columns are three different
                   * kinds of fact about one product and reading them as one flat
@@ -1566,12 +1583,12 @@ export default function Products() {
                       <td colSpan={shown.length} />
                     </tr>
                   )}
-                  {visible.slice(rows.start, rows.end).map((p, i) => (
+                  {visible.slice(rows.start, rows.end).map((p) => (
                     <tr
                       key={p.id}
-                      /* The first rendered row is the one measured; see the
-                         hook for why the height is measured and not declared. */
-                      ref={i === 0 ? rows.measureRow : undefined}
+                      /* The hook measures each row by this key — see
+                         lib/windowedRows.js. */
+                      data-row={p.id}
                       className={cx('group/row hover:bg-slate-50/60', !p.active && 'opacity-55')}
                     >
                       {shown.map((c) => (

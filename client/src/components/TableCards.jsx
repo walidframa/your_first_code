@@ -108,13 +108,22 @@ function label(root) {
 
 export default function TableCards() {
   useEffect(() => {
-    const main = document.getElementById('main');
-    if (!main) return undefined;
+    /*
+     * The whole document, not the `main` element.
+     *
+     * A modal is rendered into `body`, outside `main`, and the tables inside
+     * modals are the ones a phone meets most: a product's handsets, its
+     * history, a customer's statement, a receipt being reprinted, a document
+     * opened from the list. Watching only `main` left every one of them a
+     * table — six columns on a 390-pixel screen, scrolling sideways inside
+     * a window that was itself the width of the screen.
+     */
+    const root = document.body;
 
     let queued = false;
     const run = () => {
       queued = false;
-      label(main);
+      label(root);
     };
 
     /*
@@ -130,8 +139,8 @@ export default function TableCards() {
       requestAnimationFrame(run);
     });
 
-    label(main);
-    observer.observe(main, { childList: true, subtree: true });
+    label(root);
+    observer.observe(root, { childList: true, subtree: true });
     return () => observer.disconnect();
   }, []);
 
