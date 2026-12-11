@@ -335,6 +335,9 @@ function applyRemoteDelta(link, remoteDelta, remote, userId) {
       resulting,
       remoteDelta < 0 ? 'other' : 'received',
       remoteDelta < 0 ? 'Sold on Shopify' : 'Restocked on Shopify',
+      // The shelf the website sells from — left unbound before, so the
+      // movement carried no branch and read as nobody's.
+      branchId,
     );
 
     db.prepare(

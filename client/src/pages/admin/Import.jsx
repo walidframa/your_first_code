@@ -574,7 +574,14 @@ export default function Import() {
                           {row.action === 'error' ? '—' : money(row.data.price)}
                         </td>
                         <td className="tnum px-3 py-2 text-right text-slate-700">
-                          {row.action === 'error' ? '—' : row.data.stock}
+                          {/* No stock in the file is no change to the shelf — not a count of nought. */}
+                          {row.action === 'error' ? (
+                            '—'
+                          ) : row.data.stock === null || row.data.stock === undefined ? (
+                            <span className="text-slate-400">{row.action === 'create' ? '0' : 'as is'}</span>
+                          ) : (
+                            row.data.stock
+                          )}
                         </td>
                         <td className="px-4 py-2">
                           {row.action === 'create' && <Badge tone="good">Create</Badge>}

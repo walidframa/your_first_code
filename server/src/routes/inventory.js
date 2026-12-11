@@ -3,8 +3,33 @@ import { db, transaction, ADJUSTMENT_REASONS } from '../db.js';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
 import { branchParams, branchScope } from '../lib/branchScope.js';
 import { moveStock, stockAt, stockMap, stockByBranchMap } from '../lib/stock.js';
+import { repairStock, restoreImportRun, stockCheck } from '../lib/stockAudit.js';
 
 const router = Router();
+
+/*
+ * Does the shelf add up? See lib/stockAudit.js. The check is a read; the two
+ * repairs change shelves and are logged like any other correction.
+ */
+router.get('/check', requireAuth, requirePermission('inventory'), (req, res) => {
+  res.json(stockCheck());
+});
+
+router.post('/check/repair', requireAuth, requirePermission('inventory'), (req, res) => {
+  try {
+    res.json(repairStock(req.user.id));
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.post('/check/restore-import', requireAuth, requirePermission('inventory'), (req, res) => {
+  try {
+    res.json(restoreImportRun(req.body?.runId, req.user.id));
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
 
 router.get('/reasons', requireAuth, (req, res) => {
   res.json({ reasons: ADJUSTMENT_REASONS });
@@ -124,10 +149,22 @@ router.get('/movements', requireAuth, requirePermission('inventory'), (req, res)
 
 /** Apply a stock adjustment and record it in the ledger. */
 router.post('/adjust', requireAuth, requirePermission('inventory'), (req, res) => {
-  const { productId, delta, reason, note } = req.body || {};
+  const { productId, delta, setTo, reason, note } = req.body || {};
 
-  const change = Number(delta);
-  if (!Number.isInteger(change) || change === 0) {
+  /*
+   * Either a movement or a counted figure. "Set to 12" used to arrive as a
+   * delta the browser worked out from the number it was showing — which, with
+   * the stock picker on another branch or on the whole company, was not this
+   * shelf's number, so the shelf landed somewhere other than twelve. The count
+   * comes through as the count, and the difference is worked out here against
+   * the shelf it is actually being applied to.
+   */
+  const counted = setTo !== undefined && setTo !== null ? Number(setTo) : null;
+  const requested = counted === null ? Number(delta) : null;
+  if (counted !== null && (!Number.isInteger(counted) || counted < 0)) {
+    return res.status(400).json({ error: 'setTo must be a whole number of zero or more' });
+  }
+  if (counted === null && (!Number.isInteger(requested) || requested === 0)) {
     return res.status(400).json({ error: 'delta must be a non-zero integer' });
   }
   if (!ADJUSTMENT_REASONS.includes(reason)) {
@@ -141,6 +178,9 @@ router.post('/adjust', requireAuth, requirePermission('inventory'), (req, res) =
       if (product.wallet_id) {
         throw new Error(`${product.name} is sold from a wallet — top the wallet up instead`);
       }
+      if (product.tracks_units) {
+        throw new Error(`${product.name} is counted from the handsets booked in — book one in or scrap one instead`);
+      }
 
       /*
        * Counted at one counter. A correction is somebody standing in front of a
@@ -148,6 +188,8 @@ router.post('/adjust', requireAuth, requirePermission('inventory'), (req, res) =
        * they are standing at.
        */
       const here = stockAt(req.branchId, product.id);
+      const change = counted === null ? requested : counted - here;
+      if (change === 0) throw new Error(`${product.name} is already at ${here} here — nothing to change`);
       const resulting = here + change;
       if (resulting < 0) {
         throw new Error(`Adjustment would take ${product.name} below zero at this branch (stock ${here})`);

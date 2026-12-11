@@ -135,10 +135,12 @@ export const MANUAL = {
         en: [
           'What is on the shelf, and what is about to run out. Each product has a reorder point; anything at or below it is flagged, so the list doubles as the order you place with your supplier.',
           'Stock moves on its own as you sell. You count it by hand only when the shelf and the screen disagree — and when you correct it, the correction is recorded with your name and the reason, because unexplained stock changes are how shops lose things quietly.',
+          'A count is a count of one branch’s shelf: the stock box on a product, and “Set to” on the stock screen, both mean the branch you are standing at, whatever the picker above the list is showing. A stock column left out of a CSV file leaves the shelf as it is. And Housekeeping has a stock check: it puts right what the records can put right by themselves — a handset count that disagrees with its shelf, a company total that is not the sum of its branches — and lists any import that set everything to zero, so the quantities it removed can be put back.',
         ],
         ar: [
           'ما هو موجود على الرف، وما أوشك على النفاد. لكل منتج حدّ إعادة طلب؛ وكل ما بلغه أو نزل تحته يُعلَّم، فتصبح القائمة نفسها هي الطلبية التي ترسلها إلى المورّد.',
           'يتحرّك المخزون تلقائياً مع كل عملية بيع. لا تعدّه يدوياً إلا حين يختلف الرف مع الشاشة — وعند التصحيح يُسجَّل التعديل باسمك وبسببه، لأن تغيّر المخزون بلا تفسير هو الطريقة التي تضيع بها البضاعة بهدوء.',
+          'العدّ هو عدّ رفّ فرع واحد: خانة المخزون في المنتج، و«تعيين إلى» في شاشة المخزون، كلاهما يعني الفرع الذي تقف فيه، أيّاً كان ما يعرضه المنتقي فوق القائمة. وعمود المخزون الغائب عن ملف CSV يترك الرف كما هو. وفي «الترتيب» فحصٌ للمخزون: يصحّح ما تستطيع السجلات تصحيحه بنفسها — عدد أجهزة لا يطابق رفّه، ومجموع للشركة ليس مجموع فروعها — ويعرض أي استيراد صفّر كل شيء، كي تُستعاد الكميات التي أزالها.',
         ],
       },
     },

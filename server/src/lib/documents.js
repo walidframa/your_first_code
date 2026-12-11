@@ -1146,9 +1146,9 @@ function moveUnits({ doc, item, product, direction, userId, note, branchId = nul
   const resulting = syncStockFromUnits(product.id);
   if (arriving.length) {
     db.prepare(
-      `INSERT INTO stock_adjustments (product_id, user_id, delta, resulting_stock, reason, note)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run(product.id, userId, arriving.length, resulting, 'received', note);
+      `INSERT INTO stock_adjustments (product_id, user_id, delta, resulting_stock, reason, note, branch_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run(product.id, userId, arriving.length, resulting, 'received', note, branchId);
   }
 }
 

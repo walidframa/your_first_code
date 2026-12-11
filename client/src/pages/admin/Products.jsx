@@ -1,5 +1,5 @@
 import { matchesSearch } from '../../lib/search';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import {
   Archive,
@@ -32,6 +32,7 @@ import BundleEditor from '../../components/BundleEditor';
 import ExportList from '../../components/ExportList';
 import HandsetFinder, { looksLikeImei } from '../../components/HandsetFinder';
 import StockScope, { stockScopeParams } from '../../components/StockScope';
+import { useBranch } from '../../context/BranchContext';
 import ColumnPicker from '../../components/ColumnPicker';
 import OverflowMenu from '../../components/OverflowMenu';
 import { useColumns } from '../../lib/tableColumns';
@@ -116,6 +117,44 @@ function ProductModal({ product, categories, allProducts, onClose, onSaved, onCa
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [confirmConvert, setConfirmConvert] = useState(null);
+
+  /*
+   * The stock box is a count of *this* branch's shelf, and it is only sent
+   * when somebody has typed a new one.
+   *
+   * The row this form opened from came off a list that may have been showing
+   * another branch's shelf, or every branch added together — and the form used
+   * to send that figure back on every save, where the server wrote it onto
+   * this branch. A price edit made with "Stock at all branches" on quietly set
+   * one shop's shelf to the company's total; one made with the picker on the
+   * other shop copied that shop's count across; and even on this branch, a
+   * sale rung up between opening the form and pressing Save was undone by it.
+   *
+   * So the shelf is read fresh for the branch the app is standing at, and the
+   * box goes back to the server only if it was touched and differs from what
+   * it was loaded with. Everything else on the form is saved as before.
+   */
+  const { branch: standingAt, total: branchCount } = useBranch();
+  const stockTouched = useRef(false);
+  const [loadedStock, setLoadedStock] = useState(product ? product.stock : null);
+  useEffect(() => {
+    if (!product?.id) return undefined;
+    let cancelled = false;
+    api
+      .get(`/products/${product.id}`)
+      .then((res) => {
+        if (cancelled) return;
+        const here = res.data.product.stock;
+        setLoadedStock(here);
+        if (!stockTouched.current) setForm((f) => ({ ...f, stock: here }));
+      })
+      .catch(() => {
+        /* The figure the row carried stands; it is not sent back unless typed over. */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [product?.id]);
 
   /*
    * Naming a new shelf, from inside the product going onto it.
@@ -241,6 +280,13 @@ function ProductModal({ product, categories, allProducts, onClose, onSaved, onCa
       // does not carry a phantom shelf around with it.
       ...(form.is_service ? { stock: 0, reorder_point: 0 } : {}),
     };
+    /*
+     * A count that was not typed is not a count — see the note above the
+     * stock box. A new product's opening figure is always sent.
+     */
+    const stockTyped =
+      !product || (stockTouched.current && Number(form.stock) !== Number(loadedStock));
+    if (product && !stockTyped && !form.is_service) delete payload.stock;
     try {
       const res = product
         ? (await api.put(`/products/${product.id}`, payload)).data
@@ -371,14 +417,19 @@ function ProductModal({ product, categories, allProducts, onClose, onSaved, onCa
             type="number"
             step="1"
             value={form.tracks_units || form.is_service ? '' : form.stock}
-            onChange={set('stock')}
+            onChange={(e) => {
+              stockTouched.current = true;
+              set('stock')(e);
+            }}
             disabled={form.tracks_units || form.is_service}
             hint={
               form.is_service
                 ? 'A service has no shelf'
                 : form.tracks_units
                   ? 'Counted from the handsets booked in'
-                  : undefined
+                  : branchCount > 1
+                    ? `The shelf at ${standingAt?.name || 'this branch'}`
+                    : undefined
             }
           />
           <Input
