@@ -63,7 +63,19 @@ export function syncStockFromUnits(productId) {
     )
     .all(productId, ...AVAILABLE_STATUSES);
 
-  const byBranch = new Map(counts.map((c) => [c.branch_id ?? mainBranchId(), c.n]));
+  /*
+   * Added up, not overwritten. A handset booked in before branches existed
+   * carries no branch and belongs to the main shop — and if the same product
+   * also has handsets filed under the main branch by id, the two groups are
+   * one shelf. Building the map with `new Map(pairs)` kept whichever group
+   * came last and silently dropped the other, and the shelf read short by
+   * exactly the phones that were sitting on it.
+   */
+  const byBranch = new Map();
+  for (const c of counts) {
+    const key = c.branch_id ?? mainBranchId();
+    byBranch.set(key, (byBranch.get(key) ?? 0) + c.n);
+  }
 
   // Every branch that has a row, so one falling to zero is written as zero
   // rather than being left at yesterday's figure.

@@ -6,6 +6,7 @@ import { ArrowDownRight, ArrowUpRight, History, Search, SlidersHorizontal ,
 import api from '../../api';
 import HandsetFinder, { looksLikeImei } from '../../components/HandsetFinder';
 import StockScope, { stockScopeParams } from '../../components/StockScope';
+import { useBranch } from '../../context/BranchContext';
 import { useLive } from '../../lib/live';
 import PageHeader from '../../components/PageHeader';
 import { when } from '../../lib/when';
@@ -36,8 +37,17 @@ const REASON_LABELS = {
   other: 'Other',
 };
 
-function AdjustModal({ product, reasons, onClose, onSaved }) {
+/**
+ * `branchId` is the shelf the picker was on, when it was on another branch's;
+ * null means the branch the app is standing at. The correction lands on that
+ * shelf, and the figure shown as "currently" is that shelf's — with the picker
+ * on "all branches" the row's `stock` is the company total, which is not a
+ * number anybody can correct, so the branch's own figure is read off the
+ * per-branch breakdown instead.
+ */
+function AdjustModal({ product, reasons, branchId = null, onClose, onSaved }) {
   const toast = useToast();
+  const { branch, branches } = useBranch();
   const [mode, setMode] = useState('add');
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('received');
@@ -45,9 +55,15 @@ function AdjustModal({ product, reasons, onClose, onSaved }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
+  const atBranch = branchId ?? branch?.id ?? null;
+  const atName = branches?.find((b) => b.id === atBranch)?.name || branch?.name || null;
+  const current = product.stock_by_branch?.find((b) => b.branch_id === atBranch)?.stock ?? product.stock;
+  /* Named only when there is more than one shelf it could mean. */
+  const where = branches?.length > 1 && atName ? ` · at ${atName}` : '';
+
   const parsed = Number(amount);
-  const delta = mode === 'add' ? parsed : mode === 'remove' ? -parsed : parsed - product.stock;
-  const resulting = mode === 'set' ? parsed : product.stock + delta;
+  const delta = mode === 'add' ? parsed : mode === 'remove' ? -parsed : parsed - current;
+  const resulting = mode === 'set' ? parsed : current + delta;
   const valid = Number.isFinite(parsed) && amount !== '' && delta !== 0 && resulting >= 0;
 
   async function submit(e) {
@@ -55,12 +71,22 @@ function AdjustModal({ product, reasons, onClose, onSaved }) {
     setError('');
     setSaving(true);
     try {
-      await api.post('/inventory/adjust', {
-        productId: product.id,
-        delta: Math.trunc(delta),
-        reason,
-        note: note.trim() || null,
-      });
+      /*
+       * "Set to" goes as the count itself and the server works out the
+       * difference against the shelf it lands on — a difference worked out
+       * here, from a figure that might have been another branch's, landed the
+       * shelf somewhere other than what was typed.
+       */
+      await api.post(
+        '/inventory/adjust',
+        {
+          productId: product.id,
+          ...(mode === 'set' ? { setTo: Math.trunc(parsed) } : { delta: Math.trunc(delta) }),
+          reason,
+          note: note.trim() || null,
+        },
+        { params: branchId ? { branchId } : {} },
+      );
       toast(`${product.name} updated to ${resulting} in stock`);
       onSaved();
     } catch (err) {
@@ -71,13 +97,13 @@ function AdjustModal({ product, reasons, onClose, onSaved }) {
   }
 
   return (
-    <Modal open onClose={onClose} title="Adjust stock" subtitle={`${product.name} · ${product.sku}`}>
+    <Modal open onClose={onClose} title="Adjust stock" subtitle={`${product.name} · ${product.sku}${where}`}>
       <form onSubmit={submit} className="space-y-4">
         <div className="flex items-center gap-3 rounded-xl bg-slate-50 px-4 py-3">
           <ProductThumb product={product} />
           <div>
             <p className="text-sm font-medium text-slate-800">{product.name}</p>
-            <p className="tnum text-xs text-slate-500">Currently {product.stock} in stock</p>
+            <p className="tnum text-xs text-slate-500">Currently {current} in stock</p>
           </div>
         </div>
 
@@ -131,7 +157,7 @@ function AdjustModal({ product, reasons, onClose, onSaved }) {
           <p className={cx('text-sm', resulting < 0 ? 'text-red-600' : 'text-slate-600')}>
             {resulting < 0
               ? 'That would take stock below zero.'
-              : `New stock level: ${product.stock} → ${resulting}`}
+              : `New stock level: ${current} → ${resulting}`}
           </p>
         )}
         {error && <p className="text-sm text-red-600">{error}</p>}
@@ -445,6 +471,9 @@ export default function Inventory() {
         <AdjustModal
           product={adjusting}
           reasons={reasons}
+          /* The picker on another branch means that branch's shelf is the one
+             being corrected; "here" and "all" both mean the one the app is at. */
+          branchId={stockScope !== 'here' && stockScope !== 'all' ? Number(stockScope) : null}
           onClose={() => setAdjusting(null)}
           onSaved={() => {
             setAdjusting(null);

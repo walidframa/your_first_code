@@ -782,7 +782,16 @@ router.post('/', requireAuth, requirePermission('catalogue'), (req, res) => {
          behind it. */
       clearStockEverywhere(info.lastInsertRowid);
     } else if (Number.isFinite(Number(stock)) && Number(stock) !== 0) {
-      setStock({ branchId: req.branchId, productId: info.lastInsertRowid, stock: Number(stock) });
+      const opening = setStock({ branchId: req.branchId, productId: info.lastInsertRowid, stock: Number(stock) });
+      /*
+       * On the record, like every other way stock arrives. An opening count
+       * typed on the form used to leave no trace, so the product's history
+       * began with a number that came from nowhere.
+       */
+      db.prepare(
+        `INSERT INTO stock_adjustments (product_id, user_id, delta, resulting_stock, reason, note, branch_id)
+         VALUES (?, ?, ?, ?, 'count_correction', 'Opening stock, typed on the product form', ?)`,
+      ).run(info.lastInsertRowid, req.user.id, opening, opening, req.branchId);
     }
 
     /*
@@ -1018,8 +1027,24 @@ router.put('/:id', requireAuth, requirePermission('catalogue'), (req, res) => {
    * stock column at all — that one is the company total, refreshed from the
    * branches.
    */
+  /*
+   * And only when it is a *new* count. The form sends the box back on every
+   * save, and writing it blindly was how a price edit rewound a shelf: the
+   * figure the form opened with was written over whatever had sold, arrived or
+   * been corrected in the meantime, with nothing in the history to say so. A
+   * figure that matches the shelf is not a count, and is left alone; one that
+   * differs is written and logged like any other correction.
+   */
   if (updates.stock !== undefined && !merged.tracks_units && !merged.wallet_id && !merged.is_service) {
-    setStock({ branchId: req.branchId, productId: product.id, stock: Number(updates.stock) || 0 });
+    const typed = Math.max(0, Math.round(Number(updates.stock) || 0));
+    const before = stockAt(req.branchId, product.id);
+    if (typed !== before) {
+      setStock({ branchId: req.branchId, productId: product.id, stock: typed });
+      db.prepare(
+        `INSERT INTO stock_adjustments (product_id, user_id, delta, resulting_stock, reason, note, branch_id)
+         VALUES (?, ?, ?, ?, 'count_correction', 'Set on the product form', ?)`,
+      ).run(product.id, req.user.id, typed - before, typed, req.branchId);
+    }
   }
 
   db.prepare(`

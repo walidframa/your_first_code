@@ -114,9 +114,16 @@ function buildRow(record, mapping, index, rate = 0) {
     cost = Math.round((cost / rate) * 100) / 100;
   }
 
+  /*
+   * No stock column, or an empty cell, is *no statement about the shelf* — not
+   * a count of nought. A price list refreshed from the supplier's file was
+   * read as "zero of everything", and every product it named went out of stock
+   * at the importing branch the moment the file landed. Null here means
+   * "leave the shelf as it is"; a new product with nothing said starts at zero.
+   */
   const stockRaw = value('stock');
-  const stock = stockRaw ? parseNumber(stockRaw) : 0;
-  if (stockRaw && stock === null) errors.push(`Stock "${stockRaw}" is not a number`);
+  const stock = stockRaw === '' ? null : parseNumber(stockRaw);
+  if (stockRaw !== '' && stock === null) errors.push(`Stock "${stockRaw}" is not a number`);
 
   const reorderRaw = value('reorder_point');
   const reorderPoint = reorderRaw ? parseNumber(reorderRaw) : null;
@@ -132,7 +139,7 @@ function buildRow(record, mapping, index, rate = 0) {
       imei,
       price: price ?? 0,
       cost: cost ?? 0,
-      stock: Math.trunc(stock ?? 0),
+      stock: stock === null ? null : Math.trunc(stock),
       category: value('category') || null,
       barcode: value('barcode') || null,
       supplier: value('supplier') || null,
@@ -518,19 +525,25 @@ router.post('/commit', requireAuth, requirePermission('imports'), (req, res) => 
          * A file states what is on the shelf, and the shelf it means is the one
          * the person importing is standing at. Written through lib/stock.js so
          * the branch's figure and the company total move together.
+         *
+         * A file that says nothing about stock — no column, or a blank cell —
+         * leaves the shelf alone. See parseRow: a count of nought and no count
+         * at all used to be the same thing here.
          */
-        const before = stockAt(req.branchId, existing.id);
-        const delta = payload.stock - before;
-        if (delta !== 0) {
-          setStock({ branchId: req.branchId, productId: existing.id, stock: payload.stock });
-          insertAdjustment.run(existing.id, req.user.id, delta, payload.stock, 'Set by CSV import', req.branchId);
+        if (payload.stock !== null) {
+          const before = stockAt(req.branchId, existing.id);
+          const delta = payload.stock - before;
+          if (delta !== 0) {
+            setStock({ branchId: req.branchId, productId: existing.id, stock: payload.stock });
+            insertAdjustment.run(existing.id, req.user.id, delta, payload.stock, 'Set by CSV import', req.branchId);
+          }
         }
         outcome.updated += 1;
       } else {
-        const { stock: opening, ...insertable } = payload;
+        const { stock: opening = 0, ...insertable } = payload;
         const info = insertProduct.run(insertable);
         syncBarcode(info.lastInsertRowid, payload.barcode);
-        if (opening !== 0) {
+        if (opening) {
           setStock({ branchId: req.branchId, productId: info.lastInsertRowid, stock: opening });
           insertAdjustment.run(
             info.lastInsertRowid,

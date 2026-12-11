@@ -46,6 +46,7 @@ import supportRoutes from './routes/support.js';
 import { recordSupportWrites } from './middleware/support.js';
 import { startShopifyWorker } from './lib/shopifyWorker.js';
 import { seedMissingPermissions } from './lib/permissions.js';
+import { healStockAtStartup } from './lib/stockAudit.js';
 
 /*
  * Accounts that existed before permissions did have none, and an empty set
@@ -53,6 +54,18 @@ import { seedMissingPermissions } from './lib/permissions.js';
  * so an upgrade does not lock the staff out of the register on Monday morning.
  */
 seedMissingPermissions();
+
+/*
+ * And the shelves that are wrong by construction — a company total that is
+ * not the sum of its branches, a serialised shelf that is not the count of its
+ * handsets — are put right before the first request. See lib/stockAudit.js.
+ */
+{
+  const healed = healStockAtStartup();
+  if (healed.units || healed.mirror) {
+    console.log(`Stock recounted at startup: ${healed.units} serialised shelves, ${healed.mirror} company totals`);
+  }
+}
 
 const app = express();
 const PORT = process.env.PORT || 4000;
