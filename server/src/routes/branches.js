@@ -5,6 +5,7 @@ import {
   archiveBranch,
   branchById,
   createBranch,
+  deleteBranch,
   ensureBranchTill,
   listBranches,
   reopenBranch,
@@ -88,6 +89,21 @@ router.delete('/:id', ...setup, (req, res) => {
 
 router.post('/:id/reopen', ...setup, (req, res) => {
   res.json({ branch: reopenBranch(Number(req.params.id)) });
+});
+
+/**
+ * Gone for good — a closed branch nothing was ever recorded at.
+ *
+ * Its own verb rather than a change of meaning for DELETE above: the phone
+ * app carries its own copy of the screens, and a Close button built against
+ * the old meaning must go on closing, not start deleting.
+ */
+router.post('/:id/delete', ...setup, (req, res) => {
+  try {
+    res.json({ branch: deleteBranch(Number(req.params.id)), deleted: true });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
 });
 
 /** Where one product is, across every shop. */

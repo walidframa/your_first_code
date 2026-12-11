@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Pencil, Plus, Store, Undo2, X } from 'lucide-react';
+import { Pencil, Plus, Store, Trash2, Undo2, X } from 'lucide-react';
 import api from '../../api';
 import { useLive } from '../../lib/live';
 import PageHeader from '../../components/PageHeader';
 import { useBranch } from '../../context/BranchContext';
+import { useConfirm } from '../../components/ConfirmProvider';
 import {
   Badge,
   Button,
@@ -97,6 +98,7 @@ function BranchForm({ branch, onClose, onSaved }) {
 
 export default function Branches() {
   const toast = useToast();
+  const confirm = useConfirm();
   const { refresh: refreshBranches, branchId } = useBranch();
   const [branches, setBranches] = useState(null);
   const [editing, setEditing] = useState(null);
@@ -128,6 +130,33 @@ export default function Branches() {
     toast(`${branch.name} is open again`);
     await load();
     await refreshBranches();
+  }
+
+  /*
+   * Gone from the list, for a branch nothing was ever recorded at.
+   *
+   * One opened by mistake, or opened and never traded. A branch with sales
+   * behind it stays closed instead, because every one of those sales points
+   * at it — and the server says which, so the refusal reads as an answer
+   * rather than a fault.
+   */
+  async function remove(branch) {
+    const agreed = await confirm({
+      title: `Delete ${branch.name}?`,
+      body: 'Only a branch with nothing recorded at it can go. If anything was ever sold, bought or counted there, it will stay closed and the list will say what it holds.',
+      confirmLabel: 'Delete it',
+      cancelLabel: 'Keep it',
+    });
+    if (!agreed) return;
+
+    try {
+      await api.post(`/branches/${branch.id}/delete`);
+      toast(`${branch.name} deleted`);
+      await load();
+      await refreshBranches();
+    } catch (err) {
+      toast(err.response?.data?.error || 'Could not delete that branch', 'error');
+    }
   }
 
   const saved = async () => {
@@ -196,9 +225,14 @@ export default function Branches() {
                               <X size={14} /> Close
                             </Button>
                           ) : (
-                            <Button size="sm" variant="secondary" onClick={() => reopen(b)}>
-                              <Undo2 size={14} /> Reopen
-                            </Button>
+                            <>
+                              <Button size="sm" variant="secondary" onClick={() => reopen(b)}>
+                                <Undo2 size={14} /> Reopen
+                              </Button>
+                              <Button size="sm" variant="danger" onClick={() => remove(b)}>
+                                <Trash2 size={14} /> Delete
+                              </Button>
+                            </>
                           ))}
                       </div>
                     </td>
@@ -212,7 +246,8 @@ export default function Branches() {
         <p className="mt-3 max-w-2xl text-xs text-slate-500">
           A branch cannot be closed while it still holds stock, has a cashbox open, or has goods on the way
           to it — those things are physically somewhere, and closing the branch would only make them vanish
-          from the count. Its past sales are kept either way.
+          from the count. Its past sales are kept either way. A closed branch that nothing was ever recorded
+          at can be deleted; one with history stays closed, because that history points at it.
         </p>
       </div>
 

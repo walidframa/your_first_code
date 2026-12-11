@@ -240,10 +240,12 @@ export const MANUAL = {
         en: [
           'Each branch has its own stock and its own drawer. Sales, cash and reports are all counted per branch, so one shop having a good week does not hide another having a bad one.',
           'Stock moves between them as a transfer that both ends see: sent from one, received at the other, and nothing goes missing in the gap.',
+          'A branch that stops trading is closed once its shelf is empty and its drawer counted; its sales stay on the books. One opened by mistake and never used can be deleted outright.',
         ],
         ar: [
           'لكل فرع مخزونه وصندوقه. المبيعات والنقد والتقارير تُحتسب لكل فرع على حدة، فلا يخفي أسبوع جيّد في فرع أسبوعاً سيئاً في آخر.',
           'تنتقل البضاعة بينهما كتحويل يراه الطرفان: يُرسَل من هنا ويُستلَم هناك، ولا يضيع شيء في الطريق.',
+          'الفرع الذي يتوقف عن العمل يُغلَق بعد إفراغ رفّه وعدّ صندوقه، وتبقى مبيعاته في الدفاتر. أمّا فرع فُتح بالخطأ ولم يُستعمل قط فيمكن حذفه نهائياً.',
         ],
       },
     },
