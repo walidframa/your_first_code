@@ -1249,3 +1249,82 @@ test('a cashier put at a branch sells off that branch\'s shelf, not the main one
   const seen = await req('GET', `/products/lookup?code=${made.sku}`, null, token);
   assert.equal(seen.json.product.stock, 4, 'the Saida shelf, without asking for it');
 });
+
+/* ------------------------------------------------------- gone for good */
+
+test('a branch opened by mistake can be deleted once it is closed, and its till goes with it', async () => {
+  const made = await req('POST', '/branches', { name: 'Jbeil' }, adminToken);
+  const jbeil = made.json.branch;
+
+  // From closed, not from open: closing asks the physical questions first.
+  const tooSoon = await req('POST', `/branches/${jbeil.id}/delete`, null, adminToken);
+  assert.equal(tooSoon.status, 400);
+  assert.match(tooSoon.json.error, /Close Jbeil first/);
+
+  assert.equal((await req('DELETE', `/branches/${jbeil.id}`, null, adminToken)).status, 200);
+  const gone = await req('POST', `/branches/${jbeil.id}/delete`, null, adminToken);
+  assert.equal(gone.status, 200, gone.json?.error);
+  assert.equal(gone.json.deleted, true);
+
+  assert.equal((await req('GET', `/branches/${jbeil.id}`, null, adminToken)).status, 404);
+  const listed = (await req('GET', '/branches', null, adminToken)).json.branches;
+  assert.ok(!listed.some((b) => b.id === jbeil.id), 'closed branches are listed; a deleted one is not');
+
+  // The drawer it was given on opening was never sat at, so it went too.
+  const tills = (await req('GET', '/accounts/registry', null, adminToken, mainBranch.id)).json.registry.cash;
+  assert.ok(!tills.some((t) => t.name.includes('Jbeil')));
+});
+
+test('a branch with a sale behind it stays closed, and the refusal says what it holds', async () => {
+  const zahle = (await req('POST', '/branches', { name: 'Zahle' }, adminToken)).json.branch;
+  const made = await makeProduct(0);
+  await req('POST', '/inventory/adjust', { productId: made.id, delta: 1, reason: 'received' }, adminToken, zahle.id);
+  const sold = await req(
+    'POST',
+    '/orders',
+    { items: [{ productId: made.id, quantity: 1 }], paymentMethod: 'card' },
+    adminToken,
+    zahle.id,
+  );
+  assert.equal(sold.status, 201, sold.json?.error);
+
+  // Shelf empty again, so closing is allowed.
+  assert.equal((await req('DELETE', `/branches/${zahle.id}`, null, adminToken)).status, 200);
+
+  const refused = await req('POST', `/branches/${zahle.id}/delete`, null, adminToken);
+  assert.equal(refused.status, 400);
+  assert.match(refused.json.error, /Zahle has history/);
+  assert.match(refused.json.error, /1 sale/);
+  assert.match(refused.json.error, /1 stock correction/);
+  assert.match(refused.json.error, /Keep it closed/);
+
+  // Still there, still closed, and the sale still says where it was made.
+  const kept = (await req('GET', `/branches/${zahle.id}`, null, adminToken)).json.branch;
+  assert.equal(kept.active, false);
+});
+
+test('the main branch cannot be deleted', async () => {
+  const refused = await req('POST', `/branches/${mainBranch.id}/delete`, null, adminToken);
+  assert.equal(refused.status, 400);
+  assert.match(refused.json.error, /main branch/);
+});
+
+test('nor a branch somebody still works at', async () => {
+  const batroun = (await req('POST', '/branches', { name: 'Batroun' }, adminToken)).json.branch;
+  const moved = await req('PUT', `/users/${saidaClerk.id}/branch`, { branchId: batroun.id }, adminToken);
+  assert.equal(moved.status, 200, moved.json?.error);
+  assert.equal((await req('DELETE', `/branches/${batroun.id}`, null, adminToken)).status, 200);
+
+  const refused = await req('POST', `/branches/${batroun.id}/delete`, null, adminToken);
+  assert.equal(refused.status, 400);
+  assert.match(refused.json.error, /Somebody still works at Batroun/);
+
+  // Put them back at Saida, and the branch can go.
+  await req('PUT', `/users/${saidaClerk.id}/branch`, { branchId: saida.id }, adminToken);
+  assert.equal((await req('POST', `/branches/${batroun.id}/delete`, null, adminToken)).status, 200);
+});
+
+test('a cashier cannot delete a branch', async () => {
+  const refused = await req('POST', `/branches/${saida.id}/delete`, null, cashierToken);
+  assert.equal(refused.status, 403);
+});

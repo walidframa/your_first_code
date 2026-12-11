@@ -78,20 +78,15 @@ export function updateBranch(id, changes) {
 }
 
 /**
- * Close a branch.
+ * What stops a branch being closed: things that are physically somewhere.
  *
- * Refused while it still holds stock or has an open till — a branch closed with
- * things on its shelf makes those things vanish from every count, and they are
- * still physically somewhere. Move them out first, which is what a real closure
- * involves anyway.
- *
- * Never deleted: its sales are the company's history.
+ * A branch closed with items on its shelf makes those items vanish from every
+ * count, and they are still on a shelf. The same for money in an open drawer
+ * and a box in a van on its way. Move them out first, which is what a real
+ * closure involves anyway.
  */
-export function archiveBranch(id) {
-  const branch = branchById(id);
-  if (!branch) throw new Error('That branch does not exist');
-  if (branch.is_main) throw new Error('The main branch cannot be closed');
-
+function refuseWhileBusy(branch) {
+  const id = branch.id;
   const onHand =
     db.prepare('SELECT COALESCE(SUM(stock), 0) AS n FROM branch_stock WHERE branch_id = ?').get(id)?.n ?? 0;
   if (onHand > 0) {
@@ -111,9 +106,144 @@ export function archiveBranch(id) {
     .prepare("SELECT 1 FROM stock_transfers WHERE status = 'sent' AND (from_branch_id = ? OR to_branch_id = ?)")
     .get(id, id);
   if (inTransit) throw new Error(`${branch.name} has stock still on its way — receive or cancel it first`);
+}
+
+/**
+ * Close a branch.
+ *
+ * Refused while it still holds stock or has an open till — see above. Its row
+ * stays, because its sales are the company's history and every one of them
+ * points at it; see `deleteBranch` for the one case where the row can go.
+ */
+export function archiveBranch(id) {
+  const branch = branchById(id);
+  if (!branch) throw new Error('That branch does not exist');
+  if (branch.is_main) throw new Error('The main branch cannot be closed');
+
+  refuseWhileBusy(branch);
 
   db.prepare('UPDATE branches SET active = 0 WHERE id = ?').run(id);
   return branchById(id);
+}
+
+/*
+ * Everything that can point at a branch, and what to call it when it does.
+ *
+ * Singular, plural, and the count. Kept as a list rather than a join so that
+ * the refusal can say "12 sales, 3 documents and 1 expense" instead of "it is
+ * referenced" — the difference between a person knowing that closing is the
+ * right answer and a person wondering what they did wrong.
+ *
+ * Tills are counted through what was done at them: the till itself is the
+ * branch's own furniture and goes with it, but a sitting or a movement
+ * recorded at that till is history.
+ */
+const HISTORY = [
+  ['sale', 'sales', 'SELECT COUNT(*) AS n FROM orders WHERE branch_id = ?'],
+  ['document', 'documents', 'SELECT COUNT(*) AS n FROM documents WHERE branch_id = ?'],
+  ['expense', 'expenses', 'SELECT COUNT(*) AS n FROM expenses WHERE branch_id = ?'],
+  ['stock correction', 'stock corrections', 'SELECT COUNT(*) AS n FROM stock_adjustments WHERE branch_id = ?'],
+  [
+    'stock transfer',
+    'stock transfers',
+    'SELECT COUNT(*) AS n FROM stock_transfers WHERE from_branch_id = ? OR to_branch_id = ?',
+  ],
+  ['handset', 'handsets', 'SELECT COUNT(*) AS n FROM product_units WHERE branch_id = ?'],
+  ['parked sale', 'parked sales', 'SELECT COUNT(*) AS n FROM held_sales WHERE branch_id = ?'],
+  ['repair ticket', 'repair tickets', 'SELECT COUNT(*) AS n FROM repair_tickets WHERE branch_id = ?'],
+  ['account entry', 'account entries', 'SELECT COUNT(*) AS n FROM account_entries WHERE branch_id = ?'],
+  ['wallet movement', 'wallet movements', 'SELECT COUNT(*) AS n FROM wallet_movements WHERE branch_id = ?'],
+  ['credit transfer', 'credit transfers', 'SELECT COUNT(*) AS n FROM credit_sends WHERE branch_id = ?'],
+  ['instalment plan', 'instalment plans', 'SELECT COUNT(*) AS n FROM installment_plans WHERE branch_id = ?'],
+  ['journal entry', 'journal entries', 'SELECT COUNT(*) AS n FROM journal_entries WHERE branch_id = ?'],
+  [
+    'cashbox sitting',
+    'cashbox sittings',
+    `SELECT COUNT(*) AS n FROM cash_sessions s JOIN cash_accounts a ON a.id = s.account_id WHERE a.branch_id = ?`,
+  ],
+  [
+    'cash movement',
+    'cash movements',
+    `SELECT COUNT(*) AS n FROM cash_movements m JOIN cash_accounts a ON a.id = m.account_id WHERE a.branch_id = ?`,
+  ],
+  [
+    'transfer',
+    'transfers',
+    `SELECT COUNT(*) AS n FROM transfers t JOIN cash_accounts a ON a.id = t.account_id WHERE a.branch_id = ?`,
+  ],
+];
+
+/** "12 sales, 3 documents and 1 expense" — or null when nothing was. */
+export function branchHistory(id) {
+  const found = [];
+  for (const [one, many, sql] of HISTORY) {
+    const params = (sql.match(/\?/g) || []).map(() => id);
+    const n = db.prepare(sql).get(...params)?.n ?? 0;
+    if (n > 0) found.push(`${n} ${n === 1 ? one : many}`);
+  }
+  if (found.length === 0) return null;
+  if (found.length === 1) return found[0];
+  return `${found.slice(0, -1).join(', ')} and ${found.at(-1)}`;
+}
+
+/**
+ * Delete a branch — only one nothing ever happened at.
+ *
+ * Closing keeps the row because the row is what every sale, document and
+ * expense made there points at: the history says "Saida" because Saida still
+ * exists. A branch opened by mistake, or opened and never traded, has no such
+ * history, and keeping it closed in the list for ever is clutter with a story
+ * nobody needs. So a branch goes when nothing refers to it — and when
+ * something does, the refusal says what, so the person knows that closed is
+ * the right state for it rather than wondering what they did wrong.
+ *
+ * From closed, not from open. Closing already asks the physical questions —
+ * is the shelf empty, is the drawer counted, is anything in a van — and asking
+ * for the row to go is a separate, calmer decision made afterwards.
+ */
+export function deleteBranch(id) {
+  const branch = branchById(id);
+  if (!branch) throw new Error('That branch does not exist');
+  if (branch.is_main) throw new Error('The main branch cannot be deleted');
+  if (branch.active) throw new Error(`Close ${branch.name} first — a branch is deleted from closed, not from open`);
+
+  // Reopened and restocked since, with the list not refreshed: the same guard.
+  refuseWhileBusy(branch);
+
+  const staff =
+    (db.prepare('SELECT COUNT(*) AS n FROM users WHERE branch_id = ?').get(id)?.n ?? 0) +
+    (db.prepare('SELECT COUNT(*) AS n FROM employees WHERE branch_id = ?').get(id)?.n ?? 0);
+  if (staff > 0) {
+    throw new Error(
+      `${staff === 1 ? 'Somebody still works' : `${staff} people still work`} at ${branch.name} — move them to another branch first`,
+    );
+  }
+
+  const history = branchHistory(id);
+  if (history) {
+    throw new Error(`${branch.name} has history — ${history} recorded there. Keep it closed instead.`);
+  }
+
+  try {
+    transaction(() => {
+      /* Its shelf rows are all at zero (checked above) and its till has never
+         been sat at (counted above): furniture, not history. */
+      db.prepare('DELETE FROM branch_stock WHERE branch_id = ?').run(id);
+      db.prepare('DELETE FROM cash_accounts WHERE branch_id = ?').run(id);
+      db.prepare('DELETE FROM branches WHERE id = ?').run(id);
+    })();
+  } catch (err) {
+    /*
+     * The database keeps the last word. A table added after this list that
+     * points at branches makes the delete fail rather than leave a sale with
+     * no branch — and the person is told to keep it closed, which is right.
+     */
+    if (/FOREIGN KEY/i.test(err.message)) {
+      throw new Error(`Something recorded at ${branch.name} still refers to it. Keep it closed instead.`);
+    }
+    throw err;
+  }
+  return branch;
 }
 
 export function reopenBranch(id) {
