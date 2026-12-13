@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, Plus, Search } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, History, Plus, Search } from 'lucide-react';
 import api from '../api';
 import ProductQuickCreate from './ProductQuickCreate';
 import IdPhotoField from './IdPhotoField';
+import { looksLikeImei } from './HandsetFinder';
 import { useSettings, lbp } from '../context/SettingsContext';
 import { Button, Input, Modal, ModalActions, Select, cx, money, useToast } from './ui';
 import { matchesSearch } from '../lib/search';
+import { onDate } from '../lib/when';
 
 const CONDITIONS = [
   ['used', 'Used'],
@@ -73,6 +75,47 @@ export default function BuyHandsetModal({
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
+  /*
+   * Is this one of ours? A phone the shop sold comes back to be sold again
+   * often enough — upgraded, unwanted, needed for cash — and the number says
+   * so before anyone types the model: it was that model when it left. So the
+   * typed number is looked up as it is typed, the model is filled in from the
+   * record, and the dialog says it is buying the phone *back* and from which
+   * sale. A number still on a shelf is said to be, rather than refused after
+   * the whole form has been filled.
+   */
+  const [known, setKnown] = useState(null);
+  const firstNumber = form.imei.split(/[,/;|]/)[0].trim();
+  useEffect(() => {
+    if (!looksLikeImei(firstNumber)) {
+      setKnown(null);
+      return undefined;
+    }
+    let stale = false;
+    const t = setTimeout(() => {
+      api
+        .get('/units/find', { params: { imei: firstNumber } })
+        .then((res) => {
+          if (stale) return;
+          setKnown(res.data.unit ? res.data : null);
+        })
+        .catch(() => {
+          if (!stale) setKnown(null);
+        });
+    }, 350);
+    return () => {
+      stale = true;
+      clearTimeout(t);
+    };
+  }, [firstNumber]);
+  const boughtBack = known && !known.available ? known : null;
+  useEffect(() => {
+    if (!boughtBack?.unit || form.productId) return;
+    if (products.some((p) => p.id === boughtBack.unit.product_id)) {
+      setForm((f) => (f.productId ? f : { ...f, productId: String(boughtBack.unit.product_id) }));
+    }
+  }, [boughtBack, products, form.productId]);
+
   // What the handset will have cost the shop, however the money went out.
   const cost =
     (Number(form.paidUsd) || 0) + (rate > 0 ? (Number(form.paidLbp) || 0) / rate : 0);
@@ -118,7 +161,9 @@ export default function BuyHandsetModal({
         paidUsd: Number(form.paidUsd) || 0,
         paidLbp: Number(form.paidLbp) || 0,
       });
-      toast(`${res.data.unit.imei} bought in at ${money(res.data.cost)}`);
+      toast(
+        `${res.data.unit.imei} bought ${res.data.boughtBack ? 'back' : 'in'} at ${money(res.data.cost)}`,
+      );
       onSaved();
     } catch (err) {
       setError(err.response?.data?.error || 'Could not take it in');
@@ -131,7 +176,7 @@ export default function BuyHandsetModal({
     <Modal
       open
       onClose={saving ? undefined : onClose}
-      title={againstSale ? 'Take a phone in part-exchange' : 'Buy a handset'}
+      title={againstSale ? 'Take a phone in part-exchange' : boughtBack ? 'Buy a handset back' : 'Buy a handset'}
       subtitle={
         againstSale
           ? 'What it is worth comes off this sale — and if it is worth more, you pay the difference'
@@ -229,6 +274,32 @@ export default function BuyHandsetModal({
           className="font-mono"
           hint="Both numbers of a dual-SIM, separated by a comma"
         />
+        {known && (
+          <div
+            data-known-handset={known.available ? 'on-shelf' : 'bought-back'}
+            className={cx(
+              'col-span-2 flex gap-2 rounded-xl px-3 py-2.5 text-sm',
+              known.available ? 'bg-amber-50 text-amber-900' : 'bg-brand-50 text-brand-900',
+            )}
+          >
+            <History size={16} className="mt-0.5 shrink-0 opacity-70" />
+            {known.available ? (
+              <p>
+                <span className="font-semibold">{known.unit.product_name}</span> with this number is on the
+                shelf{known.unit.branch_name ? ` at ${known.unit.branch_name}` : ''} already — it cannot be
+                bought twice.
+              </p>
+            ) : (
+              <p>
+                <span className="font-semibold">One of ours.</span> You sold this {known.unit.product_name}
+                {known.sale ? ` on ${known.sale.number}` : ''}
+                {known.sale?.customer_name ? ` to ${known.sale.customer_name}` : ''}
+                {known.sale?.at ? ` (${onDate(known.sale.at)})` : ''}. Buying it back puts it on the shelf
+                again at what you pay now; that sale stays on record.
+              </p>
+            )}
+          </div>
+        )}
         <div>
           <label htmlFor="cond" className="mb-1 block text-sm font-medium text-slate-700">
             Condition
@@ -343,8 +414,13 @@ export default function BuyHandsetModal({
           <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button type="submit" className="flex-1" loading={saving} disabled={!form.productId || !form.imei}>
-            {againstSale ? 'Take it off the sale' : 'Buy it in'}
+          <Button
+            type="submit"
+            className="flex-1"
+            loading={saving}
+            disabled={!form.productId || !form.imei || Boolean(known?.available)}
+          >
+            {againstSale ? 'Take it off the sale' : boughtBack ? 'Buy it back' : 'Buy it in'}
           </Button>
         </ModalActions>
       </form>

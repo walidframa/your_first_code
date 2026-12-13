@@ -354,7 +354,15 @@ export default function TradeIns() {
                   <tr key={t.id}>
                     <td className="px-5 py-2.5 text-slate-500">{onDate(t.created_at)}</td>
                     <td className="px-3 py-2.5">
-                      <p className="text-slate-800">{t.product_name}</p>
+                      <p className="text-slate-800">
+                        {t.product_name}
+                        {/* One of ours that came back — it was sold here before this purchase. */}
+                        {Boolean(t.bought_back) && (
+                          <span className="ml-1.5 rounded-full bg-brand-50 px-1.5 py-0.5 text-[11px] font-medium text-brand-700">
+                            bought back
+                          </span>
+                        )}
+                      </p>
                       <p className="font-mono text-xs text-slate-400">{t.imei}</p>
                     </td>
                     <td className="px-3 py-2.5 text-slate-600">

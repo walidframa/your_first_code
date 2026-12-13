@@ -5,7 +5,7 @@ import { recordMovement } from './cash.js';
 import { postDocument } from './postings.js';
 import { cancelDocumentVouchers, recordDocumentVoucher } from './vouchers.js';
 import { recordCostChange } from './costHistory.js';
-import { parseImeiList, isAvailable, receiveUnits, syncStockFromUnits } from './units.js';
+import { currentUnit, parseImeiList, isAvailable, receiveUnits, syncStockFromUnits } from './units.js';
 import { costOfLine } from './wallets.js';
 import { mainBranchId, moveStock, stockAt } from './stock.js';
 import { componentsOf, movePartsStock } from './bundles.js';
@@ -810,9 +810,7 @@ function sendUnitsBack({ doc, item, product, direction, userId, note, branchId =
 
   const units = [];
   for (const h of handsets) {
-    const unit = db
-      .prepare('SELECT * FROM product_units WHERE imei = ? OR imei2 = ?')
-      .get(h.imei, h.imei);
+    const unit = currentUnit(h.imei);
     if (!unit) throw new Error(`${h.imei} is not in the shop's records`);
     if (unit.product_id !== product.id) throw new Error(`${h.imei} is not a ${product.name}`);
     if (!isAvailable(unit.status)) {
@@ -873,9 +871,7 @@ function unitsNamedOn(item, product, why) {
   }
   const units = [];
   for (const h of handsets) {
-    const unit = db
-      .prepare('SELECT * FROM product_units WHERE imei = ? OR imei2 = ?')
-      .get(h.imei, h.imei);
+    const unit = currentUnit(h.imei);
     if (!unit) throw new Error(`${h.imei} is not in the shop's records`);
     if (unit.product_id !== product.id) throw new Error(`${h.imei} is not a ${product.name}`);
     if (units.some((u) => u.id === unit.id)) throw new Error(`${unit.imei} is on this line twice`);

@@ -793,15 +793,15 @@ test('a traded-in phone sells like any other, at its own cost', async () => {
   assert.equal(sale.json.items[0].cost, 120, 'margin is against what the shop actually paid');
 });
 
-test('a trade-in of an IMEI already known is refused', async () => {
+test('a trade-in of an IMEI already on the shelf is refused', async () => {
   const res = await req(
     'POST',
     '/repairs/trade-ins',
-    { productId: phone.id, imei: '358800111122221', paidUsd: 50 },
+    { productId: phone.id, imei: '358800111122229', paidUsd: 50 },
     adminToken,
   );
   assert.equal(res.status, 400);
-  assert.match(res.json.error, /already in stock or sold/i);
+  assert.match(res.json.error, /already in stock/i);
 });
 
 test('a trade-in against a quantity product is refused', async () => {
@@ -1057,8 +1057,8 @@ test('a purchase can be put right afterwards, and the till follows the money', a
   const unit = (await req('GET', '/units/lookup?imei=358800111122227', null, adminToken)).json.unit;
   assert.equal(unit.cost, 60, 'the handset now costs what was really paid');
 
-  const clash = await req('PUT', `/repairs/trade-ins/${bought.json.tradeInId}`, { imei: '358800111122221' }, adminToken);
-  assert.equal(clash.status, 400, 'an IMEI the shop already holds is refused');
+  const clash = await req('PUT', `/repairs/trade-ins/${bought.json.tradeInId}`, { imei: '358800111122229' }, adminToken);
+  assert.equal(clash.status, 400, 'an IMEI on the shelf already is refused');
 });
 
 test('a handset already sold on cannot be undone — the sale is the way back', async () => {

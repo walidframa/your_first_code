@@ -145,7 +145,7 @@ test('the same IMEI cannot be booked in twice', async () => {
     adminToken,
   );
   assert.equal(res.status, 400);
-  assert.match(res.json.error, /already in stock or sold/i);
+  assert.match(res.json.error, /already in stock/i);
 });
 
 test('a batch with one bad IMEI is refused whole', async () => {
@@ -372,7 +372,7 @@ test('a number already used as another handset’s second IMEI is refused', asyn
     adminToken,
   );
   assert.equal(res.status, 400);
-  assert.match(res.json.error, /already in stock or sold/i);
+  assert.match(res.json.error, /already in stock/i);
 });
 
 test('the same number cannot fill both slots of one handset', async () => {
