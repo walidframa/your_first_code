@@ -172,16 +172,17 @@ export function receiveSims({
   });
 
   return transaction(() => {
-    receiveUnits(
+    const { ids } = receiveUnits(
       product.id,
       rows.map((r) => ({ imei: r.imei, condition: 'new', cost: r.cost, note: r.note })),
       { branchId: branchId ?? mainBranchId(), documentId },
     );
 
     // The number is what this is all for, and receiveUnits knows nothing about
-    // it — so it goes on immediately afterwards, inside the same transaction.
-    const setNumber = db.prepare('UPDATE product_units SET msisdn = ? WHERE imei = ?');
-    for (const r of rows) setNumber.run(r.msisdn, r.imei);
+    // it — so it goes on immediately afterwards, inside the same transaction,
+    // on the rows just made (a serial can have been on an earlier row).
+    const setNumber = db.prepare('UPDATE product_units SET msisdn = ? WHERE id = ?');
+    rows.forEach((r, i) => setNumber.run(r.msisdn, ids[i]));
 
     syncStockFromUnits(product.id);
     return { added: rows.length, numbers: rows.map((r) => r.msisdn) };

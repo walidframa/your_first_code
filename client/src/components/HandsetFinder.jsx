@@ -43,7 +43,8 @@ export function whereIs(found) {
   }
   if (unit.status === 'in_stock' || unit.status === 'returned') {
     const where = unit.branch_name ? ` at ${unit.branch_name}` : '';
-    const came = tradeIn ? ', bought in from ' + (tradeIn.seller_name || 'a customer') : '';
+    const back = found.earlier?.length ? 'back' : 'in';
+    const came = tradeIn ? `, bought ${back} from ` + (tradeIn.seller_name || 'a customer') : '';
     return `${name} is on the shelf${where}${came}`;
   }
   return `${name}: ${STATUS[unit.status]?.label || unit.status}`;
@@ -192,7 +193,7 @@ export default function HandsetFinder({ open, onClose, initialImei = '' }) {
                   </Row>
                 )}
                 {found.tradeIn && (
-                  <Row label="Bought in">
+                  <Row label={found.earlier?.length ? 'Bought back' : 'Bought in'}>
                     {day(found.tradeIn.at)}
                     {found.tradeIn.seller_name ? ` · from ${found.tradeIn.seller_name}` : ''}
                     {found.tradeIn.seller_phone ? ` · ${found.tradeIn.seller_phone}` : ''}
@@ -213,6 +214,54 @@ export default function HandsetFinder({ open, onClose, initialImei = '' }) {
             <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-600">
               Not one of ours — never on the shelf here. It has been in for repair:
             </p>
+          )}
+
+          {/*
+            * The handset's lives before this one. A phone sold, bought back and
+            * sold again has three rows in the shop's books; the card above is
+            * the current one, and these are the earlier ones, each with the
+            * sale it left on — so "did I buy this here?" is answered even when
+            * the answer is "twice".
+            */}
+          {found.earlier?.length > 0 && (
+            <div className="rounded-xl ring-1 ring-slate-200" data-handset-earlier>
+              <p className="px-4 pt-3 pb-1 text-[11px] font-semibold tracking-wide text-slate-400 uppercase">
+                Before this
+              </p>
+              <ul className="divide-y divide-slate-100">
+                {found.earlier.map((life) => (
+                  <li key={life.id} className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
+                    <span className="min-w-0">
+                      <span className="text-slate-700">
+                        {life.sale
+                          ? `Sold ${day(life.sale.at)}${life.sale.customer_name ? ` to ${life.sale.customer_name}` : ''}`
+                          : STATUS[life.status]?.label || life.status}
+                      </span>
+                      <span className="block truncate text-xs text-slate-400">
+                        {life.product_name}
+                        {life.tradeIn ? ` · bought in ${day(life.tradeIn.at)}` : ` · booked in ${day(life.created_at)}`}
+                        {life.cost > 0 ? ` · cost ${money(life.cost)}` : ''}
+                      </span>
+                    </span>
+                    {life.sale && (
+                      <button
+                        type="button"
+                        className="shrink-0 text-xs font-medium text-brand-700 hover:underline"
+                        onClick={() =>
+                          go(
+                            life.sale.kind === 'order'
+                              ? `/admin/orders?number=${encodeURIComponent(life.sale.number)}`
+                              : `/admin/documents?number=${encodeURIComponent(life.sale.number)}`,
+                          )
+                        }
+                      >
+                        {life.sale.number}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
 
           {found.repairs.length > 0 && (

@@ -479,7 +479,9 @@ router.get('/trade-ins/list', requireAuth, requirePermission('repairs'), (req, r
        */
       `SELECT ti.*, u.imei, u.imei2, u.status AS unit_status, p.name AS product_name, us.name AS user_name,
               EXISTS (SELECT 1 FROM id_photos i
-                        WHERE i.subject_type = 'trade_in' AND i.subject_id = ti.id) AS has_id_photo
+                        WHERE i.subject_type = 'trade_in' AND i.subject_id = ti.id) AS has_id_photo,
+              EXISTS (SELECT 1 FROM product_units x
+                        WHERE (x.imei = u.imei OR x.imei2 = u.imei) AND x.id < u.id) AS bought_back
        FROM trade_ins ti
        JOIN product_units u ON u.id = ti.unit_id
        JOIN products p ON p.id = u.product_id
@@ -556,7 +558,8 @@ router.get('/warranty/:imei', requireAuth, (req, res) => {
        FROM product_units u
        JOIN products p ON p.id = u.product_id
        LEFT JOIN orders o ON o.id = u.sold_order_id
-       WHERE u.imei = ? OR u.imei2 = ?`,
+       WHERE u.imei = ? OR u.imei2 = ?
+       ORDER BY u.id DESC LIMIT 1`,
     )
     .get(imei, imei);
 

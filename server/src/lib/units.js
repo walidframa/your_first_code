@@ -240,6 +240,74 @@ export function parseImeiList(text) {
  * belongs to would be a strange thing to do at a counter.
  */
 /**
+ * The sale a unit left on — a register order or a sales invoice — or null.
+ */
+export function saleOf(unit) {
+  if (unit.sold_order_id) {
+    const o = db
+      .prepare(
+        `SELECT o.id, o.order_number AS number, o.created_at AS at, o.total,
+                COALESCE(c.name, o.buyer_name) AS customer_name,
+                COALESCE(c.phone, o.buyer_phone) AS customer_phone
+           FROM orders o LEFT JOIN customers c ON c.id = o.customer_id
+          WHERE o.id = ?`,
+      )
+      .get(unit.sold_order_id);
+    return o ? { kind: 'order', ...o } : null;
+  }
+  if (unit.sold_document_id) {
+    const d = db
+      .prepare(
+        `SELECT d.id, d.doc_number AS number, d.doc_type, d.created_at AS at, d.total,
+                COALESCE(c.name, s.name) AS customer_name, COALESCE(c.phone, s.phone) AS customer_phone
+           FROM documents d
+           LEFT JOIN customers c ON c.id = d.party_id AND d.party_type = 'customer'
+           LEFT JOIN suppliers s ON s.id = d.party_id AND d.party_type = 'supplier'
+          WHERE d.id = ?`,
+      )
+      .get(unit.sold_document_id);
+    return d ? { kind: 'document', ...d } : null;
+  }
+  return null;
+}
+
+/** The purchase a unit arrived as, if it was bought over the counter. */
+function tradeInOf(unit) {
+  const t = db
+    .prepare(
+      `SELECT t.*, c.name AS customer_name, c.phone AS customer_phone
+         FROM trade_ins t LEFT JOIN customers c ON c.id = t.customer_id
+        WHERE t.unit_id = ?
+        ORDER BY t.id DESC`,
+    )
+    .get(unit.id);
+  if (!t) return null;
+  return {
+    id: t.id,
+    seller_name: t.customer_name || t.seller_name || null,
+    seller_phone: t.customer_phone || t.seller_phone || null,
+    at: t.created_at ?? null,
+  };
+}
+
+/**
+ * The row that is this handset now.
+ *
+ * A number sits on several rows once a phone has been sold and bought back;
+ * the newest is its current life, and the one every lookup wants. By either
+ * slot of a dual-SIM.
+ */
+export function currentUnit(imei) {
+  const wanted = normaliseImei(imei);
+  if (!wanted) return null;
+  return (
+    db
+      .prepare('SELECT * FROM product_units WHERE imei = ? OR imei2 = ? ORDER BY id DESC LIMIT 1')
+      .get(wanted, wanted) ?? null
+  );
+}
+
+/**
  * Where a handset is, and everything the shop has ever done with it.
  *
  * A customer walks in with a phone — "did I buy this here?", "is it still
@@ -257,7 +325,13 @@ export function findHandset(imei, { branchId = null } = {}) {
   const wanted = normaliseImei(imei);
   if (!wanted) return null;
 
-  const unit = db
+  /*
+   * Newest row first: a handset the shop sold and bought back has one row per
+   * life, and the one that says where it is now is the latest. The rows
+   * before it come back as `earlier`, so the counter can see the first sale
+   * under the current one rather than losing it.
+   */
+  const lives = db
     .prepare(
       `SELECT u.*, p.name AS product_name, p.sku, p.price, p.image_url, p.image_emoji,
               p.unit_kind,
@@ -265,9 +339,11 @@ export function findHandset(imei, { branchId = null } = {}) {
          FROM product_units u
          JOIN products p ON p.id = u.product_id
          LEFT JOIN branches b ON b.id = u.branch_id
-        WHERE u.imei = ? OR u.imei2 = ?`,
+        WHERE u.imei = ? OR u.imei2 = ?
+        ORDER BY u.id DESC`,
     )
-    .get(wanted, wanted);
+    .all(wanted, wanted);
+  const unit = lives[0] ?? null;
 
   const repairs = db
     .prepare(
@@ -286,30 +362,7 @@ export function findHandset(imei, { branchId = null } = {}) {
   let received = null;
   let tradeIn = null;
   if (unit) {
-    if (unit.sold_order_id) {
-      const o = db
-        .prepare(
-          `SELECT o.id, o.order_number AS number, o.created_at AS at, o.total,
-                  COALESCE(c.name, o.buyer_name) AS customer_name,
-                  COALESCE(c.phone, o.buyer_phone) AS customer_phone
-             FROM orders o LEFT JOIN customers c ON c.id = o.customer_id
-            WHERE o.id = ?`,
-        )
-        .get(unit.sold_order_id);
-      if (o) sale = { kind: 'order', ...o };
-    } else if (unit.sold_document_id) {
-      const d = db
-        .prepare(
-          `SELECT d.id, d.doc_number AS number, d.doc_type, d.created_at AS at, d.total,
-                  COALESCE(c.name, s.name) AS customer_name, COALESCE(c.phone, s.phone) AS customer_phone
-             FROM documents d
-             LEFT JOIN customers c ON c.id = d.party_id AND d.party_type = 'customer'
-             LEFT JOIN suppliers s ON s.id = d.party_id AND d.party_type = 'supplier'
-            WHERE d.id = ?`,
-        )
-        .get(unit.sold_document_id);
-      if (d) sale = { kind: 'document', ...d };
-    }
+    sale = saleOf(unit);
     if (unit.received_document_id) {
       received =
         db
@@ -323,23 +376,20 @@ export function findHandset(imei, { branchId = null } = {}) {
           )
           .get(unit.received_document_id) || null;
     }
-    const t = db
-      .prepare(
-        `SELECT t.*, c.name AS customer_name, c.phone AS customer_phone
-           FROM trade_ins t LEFT JOIN customers c ON c.id = t.customer_id
-          WHERE t.unit_id = ?
-          ORDER BY t.id DESC`,
-      )
-      .get(unit.id);
-    if (t) {
-      tradeIn = {
-        id: t.id,
-        seller_name: t.customer_name || t.seller_name || null,
-        seller_phone: t.customer_phone || t.seller_phone || null,
-        at: t.created_at ?? null,
-      };
-    }
+    tradeIn = tradeInOf(unit);
   }
+
+  const earlier = lives.slice(1).map((u) => ({
+    id: u.id,
+    status: u.status,
+    product_name: u.product_name,
+    condition: u.condition,
+    cost: u.cost,
+    created_at: u.created_at,
+    sold_at: u.sold_at,
+    sale: saleOf(u),
+    tradeIn: tradeInOf(u),
+  }));
 
   return {
     /* Null, not undefined: JSON drops an undefined key, and "no unit" is an answer. */
@@ -348,6 +398,8 @@ export function findHandset(imei, { branchId = null } = {}) {
     sale,
     received,
     tradeIn,
+    /* The handset's lives before this one, newest first — each with the sale it left on. */
+    earlier,
     available: unit ? isAvailable(unit.status) : false,
     /* On this counter's shelf, so the register can put it straight on the sale. */
     here: unit ? unit.branch_id == null || branchId == null || unit.branch_id === branchId : false,
@@ -366,16 +418,43 @@ export function findByImei(imei) {
        JOIN products p ON p.id = u.product_id
        LEFT JOIN orders o ON o.id = u.sold_order_id
        LEFT JOIN customers cu ON cu.id = o.customer_id
-       WHERE u.imei = ? OR u.imei2 = ?`,
+       WHERE u.imei = ? OR u.imei2 = ?
+       ORDER BY u.id DESC LIMIT 1`,
     )
     .get(wanted, wanted);
 }
 
-/** Is this number already spoken for, on either slot of any handset? */
-function imeiTaken(number) {
+/**
+ * Is this number on a shelf right now, on either slot of any handset?
+ *
+ * Only a live row blocks: a handset the shop sold, scrapped or sent back can
+ * come in again — bought back from the customer, returned by the supplier —
+ * and gets a row of its own when it does. Two rows on the shelf at once is
+ * what cannot happen, and the database says so too (idx_units_live_imei).
+ */
+function imeiOnShelf(number) {
   return db
-    .prepare('SELECT id FROM product_units WHERE imei = ? OR imei2 = ?')
+    .prepare(
+      `SELECT id FROM product_units
+        WHERE (imei = ? OR imei2 = ?) AND status IN ('in_stock', 'returned')`,
+    )
     .get(number, number);
+}
+
+/**
+ * Has this handset been booked in again since this row?
+ *
+ * Then this row is history: the phone's whereabouts are the newer row's
+ * business, and a refund of the sale this row left on must not put a second
+ * copy of the phone on the shelf.
+ */
+function supersededBy(unit) {
+  return db
+    .prepare(
+      `SELECT id FROM product_units
+        WHERE (imei IN (?, ?) OR imei2 IN (?, ?)) AND id > ?`,
+    )
+    .get(unit.imei, unit.imei2 ?? unit.imei, unit.imei, unit.imei2 ?? unit.imei, unit.id);
 }
 
 /**
@@ -415,7 +494,7 @@ export function receiveUnits(productId, units, { documentId = null, defaultCost 
     for (const number of [imei, imei2].filter(Boolean)) {
       if (seen.has(number)) throw new Error(`${number} appears twice in this batch`);
       seen.add(number);
-      if (imeiTaken(number)) throw new Error(`${number} is already in stock or sold`);
+      if (imeiOnShelf(number)) throw new Error(`${number} is already in stock`);
     }
 
     const condition = (typeof u === 'string' ? 'new' : u?.condition) || 'new';
@@ -436,12 +515,15 @@ export function receiveUnits(productId, units, { documentId = null, defaultCost 
   );
   // Booked in at a branch, because a handset is somewhere.
   const at = branchId ?? mainBranchId();
-  for (const r of rows) {
-    insert.run(productId, r.imei, r.imei2, r.condition, r.cost, r.note, documentId, at);
-  }
+  const ids = rows.map(
+    (r) => Number(insert.run(productId, r.imei, r.imei2, r.condition, r.cost, r.note, documentId, at).lastInsertRowid),
+  );
 
   const stock = syncStockFromUnits(productId);
-  return { added: rows.length, stock };
+  /* `ids` in the order given, so a caller can find the rows it just made —
+     looking them up by number would find the newest life, which is these, but
+     saying so is better than relying on it. */
+  return { added: rows.length, stock, ids };
 }
 
 /**
@@ -475,7 +557,12 @@ export function sellUnit(unitId, productId, orderId) {
  * box, and whoever sells it next should be told.
  */
 export function returnUnitsOfOrder(orderId) {
-  const units = db.prepare('SELECT * FROM product_units WHERE sold_order_id = ?').all(orderId);
+  const units = db
+    .prepare('SELECT * FROM product_units WHERE sold_order_id = ?')
+    .all(orderId)
+    /* A handset bought back since — or sold again after that — is wherever
+       its newer row says. The money goes back; the old row stays as sold. */
+    .filter((u) => !supersededBy(u));
   for (const u of units) {
     db.prepare(
       `UPDATE product_units SET status = 'returned', sold_order_id = NULL, sold_at = NULL
@@ -498,6 +585,7 @@ export function returnUnitsOfOrder(orderId) {
 export function returnOneUnit(unitId) {
   const unit = db.prepare('SELECT * FROM product_units WHERE id = ?').get(unitId);
   if (!unit) return null;
+  if (supersededBy(unit)) return unit; // see returnUnitsOfOrder
   db.prepare(
     `UPDATE product_units SET status = 'returned', sold_order_id = NULL, sold_at = NULL WHERE id = ?`,
   ).run(unit.id);

@@ -627,7 +627,9 @@ db.exec(`
     product_id INTEGER NOT NULL REFERENCES products(id),
     -- The identifier stamped on the device. IMEI for phones, serial for
     -- everything else; one column, because a unit only ever has one of them.
-    imei TEXT NOT NULL UNIQUE,
+    -- Not unique: a handset the shop sold can be bought back, and each time it
+    -- is booked in it gets a row of its own. See allowSecondLife().
+    imei TEXT NOT NULL,
     condition TEXT NOT NULL DEFAULT 'new' CHECK (condition IN ('new', 'used', 'refurbished')),
     cost REAL NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'in_stock'
@@ -876,10 +878,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_order_accounts_unit ON order_accounts(unit_id);
   CREATE INDEX IF NOT EXISTS idx_order_accounts_user ON order_accounts(username);
 `);
-db.exec(`
-  CREATE UNIQUE INDEX IF NOT EXISTS idx_units_imei2 ON product_units(imei2)
-    WHERE imei2 IS NOT NULL;
-`);
+/* The indexes on imei2 — and the rule that a number is on one shelf at a
+   time — are kept by allowSecondLife(), further down. */
 
 /*
  * Which unit left on which sale line.
@@ -2943,6 +2943,69 @@ function widenUnitStatuses() {
   }
 }
 widenUnitStatuses();
+
+/**
+ * A handset the shop sold can come back, and be sold again.
+ *
+ * `imei` was UNIQUE across the table, so a phone the shop had sold could not
+ * be bought back: its number was already on a row, and that row belonged to
+ * the first sale. A number now identifies a *life* of the handset — each time
+ * it is booked in it gets a row of its own, with its own cost and its own
+ * sale — and the rows before it stay as the history they are. What must still
+ * be true is that a number is on only one shelf at a time, and a partial
+ * index says exactly that.
+ */
+function allowSecondLife() {
+  const row = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'product_units'")
+    .get();
+  if (!row?.sql) return;
+
+  if (/imei TEXT NOT NULL UNIQUE/.test(row.sql)) {
+    const create = row.sql
+      .replace(/CREATE TABLE (IF NOT EXISTS )?"?product_units"?/i, 'CREATE TABLE product_units_new')
+      .replace('imei TEXT NOT NULL UNIQUE', 'imei TEXT NOT NULL');
+    if (!create.startsWith('CREATE TABLE product_units_new') || /UNIQUE/.test(create)) {
+      throw new Error('Could not free product_units.imei — the table is not shaped as expected');
+    }
+
+    db.exec('PRAGMA foreign_keys = OFF');
+    db.exec('BEGIN');
+    try {
+      db.exec(create);
+      const columns = db
+        .prepare('PRAGMA table_info(product_units)')
+        .all()
+        .map((c) => `"${c.name}"`)
+        .join(', ');
+      db.exec(`INSERT INTO product_units_new (${columns}) SELECT ${columns} FROM product_units`);
+      db.exec('DROP TABLE product_units');
+      db.exec('ALTER TABLE product_units_new RENAME TO product_units');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_units_product ON product_units(product_id, status)');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_units_imei ON product_units(imei)');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_units_msisdn ON product_units(msisdn)');
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON');
+    }
+  }
+
+  // The second IMEI used to be unique over the whole table too.
+  const imei2Index = db.prepare('PRAGMA index_list(product_units)').all().find((i) => i.name === 'idx_units_imei2');
+  if (imei2Index?.unique) db.exec('DROP INDEX idx_units_imei2');
+
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_units_imei2 ON product_units(imei2) WHERE imei2 IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_units_live_imei ON product_units(imei)
+      WHERE status IN ('in_stock', 'returned');
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_units_live_imei2 ON product_units(imei2)
+      WHERE imei2 IS NOT NULL AND status IN ('in_stock', 'returned');
+  `);
+}
+allowSecondLife();
 
 /*
  * What an invoice cost or charged beyond its lines.

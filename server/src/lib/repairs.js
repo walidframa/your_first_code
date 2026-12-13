@@ -8,7 +8,7 @@
 import { db, transaction } from '../db.js';
 import { moveStock, stockAt } from './stock.js';
 import { encryptSecret } from './secrets.js';
-import { UNIT_CONDITIONS, normaliseImei, receiveUnits, syncStockFromUnits } from './units.js';
+import { UNIT_CONDITIONS, currentUnit, normaliseImei, receiveUnits, saleOf, syncStockFromUnits } from './units.js';
 import { removeIdPhoto, setIdPhoto } from './idPhotos.js';
 import { currentSession, recordMovement, tillFor } from './cash.js';
 import { getSettings } from './settings.js';
@@ -178,9 +178,7 @@ export function ticketWithDetail(id) {
  */
 export function openTicket(input, userId, branchId = null) {
   const imei = normaliseImei(input.imei);
-  const unit = imei
-    ? db.prepare('SELECT * FROM product_units WHERE imei = ? OR imei2 = ?').get(imei, imei)
-    : null;
+  const unit = imei ? currentUnit(imei) : null;
 
   /*
    * Picked off the customer list, or typed in.
@@ -341,9 +339,7 @@ export function editTicket(ticketId, input, userId) {
     if (imei !== next.imei) {
       changed.push('IMEI');
       next.imei = imei;
-      const unit = imei
-        ? db.prepare('SELECT * FROM product_units WHERE imei = ? OR imei2 = ?').get(imei, imei)
-        : null;
+      const unit = imei ? currentUnit(imei) : null;
       next.unit_id = unit?.id ?? null;
       next.under_warranty = unit && underWarranty(unit) ? 1 : 0;
     }
@@ -919,16 +915,34 @@ export function takeTradeIn(input, userId, branchId = null) {
   // What the handset cost the shop, which is what it paid for it either way.
   const cost = Math.round((paidUsd + (rate > 0 ? paidLbp / rate : 0)) * 100) / 100;
 
-  receiveUnits(
+  /*
+   * One of ours, coming back? A phone the shop sold is on a row already, as
+   * sold; buying it back starts a new life rather than rewriting that one, so
+   * the first sale keeps its handset and the handset keeps its first sale. The
+   * new row says where it came from, and the caller is told, so the counter
+   * can say "bought back" instead of "bought in".
+   */
+  const before = currentUnit(String(input.imei).split(/[,/;|]/)[0]);
+  const boughtBack =
+    before && ['sold', 'sent_back', 'scrapped'].includes(before.status)
+      ? { unitId: before.id, status: before.status, ...(saleOf(before) ?? {}) }
+      : null;
+  const note = [
+    input.note?.trim() || null,
+    boughtBack ? `Bought back — ${boughtBack.number ? `sold on ${boughtBack.number}` : boughtBack.status.replace('_', ' ')} before` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const { ids } = receiveUnits(
     product.id,
-    [{ imei: input.imei, condition: input.condition || 'used', cost, note: input.note || null }],
+    [{ imei: input.imei, condition: input.condition || 'used', cost, note: note || null }],
     /* Onto the shelf of the counter that bought it — a phone handed over at
        one shop is at that shop. Left unsaid, it landed at the main branch. */
     { branchId },
   );
 
-  const imei = normaliseImei(String(input.imei).split(/[,/;|]/)[0]);
-  const unit = db.prepare('SELECT * FROM product_units WHERE imei = ?').get(imei);
+  const unit = db.prepare('SELECT * FROM product_units WHERE id = ?').get(ids[0]);
 
   const info = db
     .prepare(
@@ -958,7 +972,7 @@ export function takeTradeIn(input, userId, branchId = null) {
   if (input.idPhoto) setIdPhoto('trade_in', tradeInId, input.idPhoto, userId);
 
   syncStockFromUnits(product.id);
-  return { unit, cost, tradeInId, hasIdPhoto: Boolean(input.idPhoto) };
+  return { unit, cost, tradeInId, hasIdPhoto: Boolean(input.idPhoto), boughtBack };
 }
 
 /**
@@ -1001,10 +1015,14 @@ export function editTradeIn(id, input, userId = null) {
         if (!parts[0]) throw new Error('A handset needs an IMEI');
         [imei, imei2 = null] = parts;
         for (const number of [imei, imei2].filter(Boolean)) {
+          // Only a handset on a shelf blocks the number — see imeiOnShelf.
           const clash = db
-            .prepare('SELECT id FROM product_units WHERE (imei = ? OR imei2 = ?) AND id != ?')
+            .prepare(
+              `SELECT id FROM product_units
+                WHERE (imei = ? OR imei2 = ?) AND id != ? AND status IN ('in_stock', 'returned')`,
+            )
             .get(number, number, unit.id);
-          if (clash) throw new Error(`${number} is already in stock or sold`);
+          if (clash) throw new Error(`${number} is already in stock`);
         }
       }
       if (has('condition')) {

@@ -182,10 +182,12 @@ export const MANUAL = {
         en: [
           'A customer brings an old phone against a new one. You record what you are giving them for it, and their identity card is photographed and kept with the record — from the webcam on the counter PC, or from a file if you already have one.',
           'The money can go either way and the screen says which. If their old phone is worth more than the one they are taking, you owe them the difference, and it says so rather than showing a negative number to be interpreted.',
+          'A phone you sold yourself can be bought back. Type its IMEI and the dialog recognises it, fills in the model and names the sale it left on; you pay what you agree now, and it goes back on the shelf at that cost. The first sale stays on record, and the handset finder shows both lives. Only a phone that is still on a shelf is refused.',
         ],
         ar: [
           'يحضر الزبون هاتفاً قديماً مقابل جديد. تسجّل المبلغ الذي تعطيه له، وتُصوَّر هويته وتُحفظ مع السجل — من كاميرا جهاز الكاشير، أو من ملف إن كانت الصورة جاهزة.',
           'قد يكون المبلغ لك أو عليك، والشاشة تقول أيّهما. إذا كان هاتفه القديم أغلى من الذي يأخذه فالفرق له عليك، وتقول الشاشة ذلك بدل أن تعرض رقماً سالباً يحتاج إلى تفسير.',
+          'يمكن إعادة شراء هاتف بعته أنت. اكتب رقم IMEI فتتعرّف عليه النافذة، وتُكمل الموديل، وتُسمّي البيعة التي خرج بها؛ تدفع ما تتّفق عليه الآن، ويعود إلى الرف بتلك الكلفة. تبقى البيعة الأولى في السجل، ويُظهر باحث الأجهزة كلتا الحياتَين. يُرفَض فقط الهاتف الذي ما زال على الرف.',
         ],
       },
     },
