@@ -52,7 +52,6 @@ function TabPane({ path, active }) {
    * at `?number=…`, and must keep seeing that after another tab goes in front.
    */
   const last = useRef(location);
-  const wasActive = useRef(active);
   /*
    * Coming back *with a new address* is an arrival, not a return.
    *
@@ -67,17 +66,28 @@ function TabPane({ path, active }) {
    * with everything on it. A screen changing its own search while in front,
    * the way a list writes its filter into the address, is neither: it never
    * left.
+   *
+   * Decided while rendering, not in an effect afterwards. The screen about to
+   * be replaced must never be shown the new address: the label screen reads
+   * `?product=` and clears it the moment it sees it, and an effect-driven
+   * rebuild let the old screen see the address for one render, eat the
+   * parameter, and hand the fresh screen a bare path with nothing to load.
+   * Setting state during render makes React re-render this component before
+   * anything below it is touched, so the old screen is unmounted unseen.
    */
+  const [wasActive, setWasActive] = useState(active);
   const [arrival, setArrival] = useState(0);
-  useLayoutEffect(() => {
-    if (active && !wasActive.current) {
+  if (active !== wasActive) {
+    setWasActive(active);
+    if (active) {
       const prev = last.current;
       const explicit = location.search !== '' || location.state != null;
       if (explicit && (location.search !== prev.search || location.state !== prev.state)) {
         setArrival((n) => n + 1);
       }
     }
-    wasActive.current = active;
+  }
+  useLayoutEffect(() => {
     if (active) last.current = location;
   }, [active, location]);
   const shown = active ? location : last.current;
