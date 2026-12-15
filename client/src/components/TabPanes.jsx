@@ -36,7 +36,7 @@ export default function TabPanes({ branchKey }) {
    */
   const ordered = [active, ...panes.filter((p) => p !== active)].filter((p) => panes.includes(p));
   return (
-    <div key={branchKey} className="relative min-h-0 flex-1 overflow-hidden">
+    <div key={branchKey} data-tab-panes="" className="relative min-h-0 flex-1 overflow-hidden">
       {ordered.map((path) => (
         <TabPane key={path} path={path} active={path === active} />
       ))}

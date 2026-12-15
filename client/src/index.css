@@ -654,6 +654,25 @@ body {
   .no-print {
     display: none !important;
   }
+
+  /*
+   * Every open tab keeps its screen mounted (TabPanes), the ones behind laid
+   * invisibly over the one in front as absolutely positioned boxes. On paper
+   * that is wrong twice: an absolutely positioned box never breaks across
+   * pages, so a run of labels printed as a single page, and a box that is
+   * merely invisible still takes up its space. The screens behind are left
+   * off the paper altogether, and the one in front is let back into the flow
+   * where the print rules below expect to find it.
+   */
+  [data-tab-panes],
+  [data-tab-pane][data-tab-active='true'] {
+    position: static !important;
+    overflow: visible !important;
+  }
+
+  [data-tab-pane][data-tab-active='false'] {
+    display: none !important;
+  }
 }
 
 /*

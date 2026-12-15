@@ -3,7 +3,7 @@ import JsBarcode from 'jsbarcode';
 import { codeFor, detectFormat } from '../lib/barcode';
 import { money } from './ui';
 import { lbp } from '../context/SettingsContext';
-import { usePageSize } from '../lib/pageSize';
+import { usePageSize, usePrintClass } from '../lib/pageSize';
 import { codedPriceText } from '../lib/labelLayout';
 
 /**
@@ -145,11 +145,12 @@ export default function LabelSheet({ labels, size, rate, showLbp, mode = 'sheet'
       ? `@page { size: ${size.width}mm ${size.height}mm; margin: 0; }`
       : '@page { size: A4; margin: 6mm; }',
   );
+  const printClass = usePrintClass('label-sheet');
 
   return (
     <>
       <div
-        className={`label-sheet bg-white ${mode === 'roll' ? 'mode-roll' : 'mode-sheet grid'}`}
+        className={`${printClass} bg-white ${mode === 'roll' ? 'mode-roll' : 'mode-sheet grid'}`}
         style={
           mode === 'roll'
             ? undefined

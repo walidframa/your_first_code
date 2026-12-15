@@ -5,7 +5,7 @@ import { lbp } from '../context/SettingsContext';
 import { useConfirm } from './ConfirmProvider';
 import { Button, Loading, Modal, ModalActions, money, useToast } from './ui';
 import { useCompany } from './Letterhead';
-import { ROLL, usePageSize } from '../lib/pageSize';
+import { ROLL, usePageSize, usePrintClass } from '../lib/pageSize';
 
 const REASONS = {
   supplier: 'Paying a supplier',
@@ -44,9 +44,10 @@ export function VoucherPaper({ voucher }) {
   // A slip goes on the till roll, and says so rather than relying on whatever
   // the last thing printed happened to leave the paper set to.
   usePageSize(ROLL);
+  const printClass = usePrintClass('print-slip');
 
   return (
-    <div className="print-slip mx-auto max-w-[300px] bg-white p-4 font-mono text-[13px] leading-snug text-black">
+    <div className={`${printClass} mx-auto max-w-[300px] bg-white p-4 font-mono text-[13px] leading-snug text-black`}>
       <div className="text-center">
         <p className="text-[15px] font-bold uppercase">{company.name}</p>
         {company.phones && <p className="text-[11px]">{company.phones}</p>}
