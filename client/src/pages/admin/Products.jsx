@@ -1,6 +1,6 @@
 import { matchesSearch } from '../../lib/search';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import {
   Archive,
   ArchiveRestore,
@@ -783,6 +783,35 @@ export default function Products() {
   /* And again, quietly, whenever this screen is looked at afresh — see
      lib/revalidate.js. */
   useRevalidate(load);
+
+  /*
+   * Arrived here pointing at one product, or asking for a new one.
+   *
+   * `?product=<id>` is how the find-anything box hands over the product it
+   * found; `?new=1` is its "New product". Read once, on arrival, and taken
+   * off the address so that closing the editor does not reopen it — the
+   * address is where you came from, not a standing instruction. The editor
+   * waits for the list, and asks for the product by itself when it is not in
+   * it (archived, or on another shelf's scope).
+   */
+  const [params, setParams] = useSearchParams();
+  const arrival = useRef({ product: params.get('product'), fresh: params.get('new') });
+  useEffect(() => {
+    const { product: wanted, fresh } = arrival.current;
+    if (!wanted && !fresh) return;
+    if (wanted && !products) return;
+    arrival.current = {};
+    if (fresh) setEditing(null);
+    else {
+      const here = products.find((p) => String(p.id) === wanted);
+      if (here) setEditing(here);
+      else api.get(`/products/${wanted}`).then((res) => setEditing(res.data.product)).catch(() => {});
+    }
+    const next = new URLSearchParams(params);
+    next.delete('product');
+    next.delete('new');
+    setParams(next, { replace: true });
+  }, [products, params, setParams]);
 
   async function toggleArchive(product) {
     if (product.active) await api.delete(`/products/${product.id}`);

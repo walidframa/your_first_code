@@ -6,6 +6,7 @@ import { useT } from '../context/LanguageContext';
 import { COUNTER_NAV, allowedGroups, allowedItems } from '../lib/nav';
 import { useLicence } from '../context/LicenceContext';
 import { cx } from '../components/ui';
+import AppSearch from '../components/AppSearch';
 
 /**
  * Everywhere you can go, as something you can hit with a thumb.
@@ -223,6 +224,13 @@ export default function Menu() {
           <p className="text-sm text-slate-500">
             {user.name} · {t(user.role === 'admin' ? 'Owner' : 'Cashier')}
           </p>
+        </div>
+
+        {/* Thirty tiles is a lot to scan for one. Type some of its name instead —
+            the same box the dashboard carries, finding records as well as
+            screens. */}
+        <div className="mb-6 max-w-3xl">
+          <AppSearch size="lg" />
         </div>
 
         {/*

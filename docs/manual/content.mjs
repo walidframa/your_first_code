@@ -113,6 +113,21 @@ export const MANUAL = {
       },
     },
     {
+      id: 'search',
+      heading: { en: 'Finding anything', ar: 'البحث عن أي شيء' },
+      shot: 'dashboard',
+      body: {
+        en: [
+          'The box at the top of the dashboard finds anything by some of its name: a screen, a card on the settings page, a product, a customer, a supplier, an invoice, a sale or a repair. Type “exchange rate” and it takes you to that card; type a customer’s phone number and it opens their account; type part of a product’s name or its code and it opens the product.',
+          'The same box is on the menu page, and on every other screen it is one key away: Ctrl+K on a PC, ⌘K on a Mac, or the Search row at the top of the side list. Each person is shown only what they are allowed to open.',
+        ],
+        ar: [
+          'المربّع في أعلى لوحة المعلومات يجد أي شيء بجزء من اسمه: شاشة، أو بطاقة في صفحة الإعدادات، أو منتجاً، أو زبوناً، أو مورّداً، أو فاتورة، أو عملية بيع، أو تصليحاً. اكتب «سعر الصرف» فينقلك إلى تلك البطاقة؛ اكتب رقم هاتف زبون فيفتح حسابه؛ اكتب جزءاً من اسم منتج أو رمزه فيفتح المنتج.',
+          'المربّع نفسه موجود في صفحة القائمة، وفي كل شاشة أخرى يبعد ضغطة زر: Ctrl+K على الحاسوب، أو ⌘K على ماك، أو سطر «بحث» في أعلى القائمة الجانبية. ولا يُعرض لكل شخص إلا ما يُسمح له بفتحه.',
+        ],
+      },
+    },
+    {
       id: 'products',
       heading: { en: 'The catalogue', ar: 'قائمة المنتجات' },
       shot: 'products',

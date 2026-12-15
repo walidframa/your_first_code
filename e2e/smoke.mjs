@@ -937,6 +937,66 @@ try {
     if (!(await page.locator('th:has-text("Revenue")').count())) throw new Error('no table view');
   });
 
+  /*
+   * Find anything. One box on the dashboard that answers "where is…" for a
+   * screen, a card on the settings page, or a record — and the same box as a
+   * dialog on Ctrl+K from any screen.
+   */
+  await step('the dashboard finds a screen by name', async () => {
+    const box = page.locator('[data-app-search-input]').first();
+    await box.fill('stock count');
+    await page.locator('[data-app-search-option][data-kind="place"]', { hasText: 'Stock count' }).first().waitFor({ timeout: 15000 });
+    await box.press('Enter');
+    await page.waitForURL(/\/admin\/stock-counts$/, { timeout: 15000 });
+    await page.waitForSelector('[data-start-count]', { timeout: 15000 });
+  });
+
+  await step('and a setting by what it is called, scrolling to it', async () => {
+    await goTo('Dashboard');
+    const box = page.locator('[data-app-search-input]').first();
+    await box.fill('exchange rate');
+    await page.locator('[data-app-search-option][data-kind="place"]', { hasText: 'Exchange rate' }).first().click();
+    await page.waitForURL(/\/admin\/settings#rate$/, { timeout: 15000 });
+    // The card is brought into view, not merely the page opened at its top.
+    await page.waitForFunction(
+      () => {
+        const card = document.getElementById('rate');
+        if (!card) return false;
+        const r = card.getBoundingClientRect();
+        return r.top >= 0 && r.top < window.innerHeight;
+      },
+      null,
+      { timeout: 15000 },
+    );
+  });
+
+  await step('and a product, opening it where it is edited', async () => {
+    await goTo('Dashboard');
+    const box = page.locator('[data-app-search-input]').first();
+    await box.fill('croissant');
+    await page.locator('[data-app-search-option][data-kind="product"]', { hasText: 'Croissant' }).first().click({ timeout: 15000 });
+    await page.waitForURL(/\/admin\/products\b/, { timeout: 15000 });
+    const editor = page.locator('[role=dialog]', { hasText: 'Edit product' });
+    await editor.waitFor({ timeout: 15000 });
+    const name = await editor.getByLabel('Name', { exact: true }).inputValue();
+    if (!/croissant/i.test(name)) throw new Error(`editor opened on "${name}"`);
+    await page.keyboard.press('Escape');
+    await editor.waitFor({ state: 'hidden', timeout: 5000 });
+    // And the address is clean again, so closing the editor does not reopen it.
+    if (/product=/.test(page.url())) throw new Error(`address kept the arrival: ${page.url()}`);
+  });
+
+  await step('Ctrl+K opens the same search on any screen', async () => {
+    await page.keyboard.press('Control+k');
+    const dialog = page.locator('[role=dialog]', { hasText: 'Screens, settings, products' });
+    await dialog.waitFor({ timeout: 15000 });
+    await dialog.locator('[data-app-search-input]').fill('customers');
+    await dialog.locator('[data-app-search-option][data-kind="place"]', { hasText: 'Customers' }).first().waitFor({ timeout: 15000 });
+    await page.keyboard.press('Enter');
+    await page.waitForURL(/\/admin\/customers$/, { timeout: 15000 });
+    await dialog.waitFor({ state: 'hidden', timeout: 5000 });
+  });
+
   await step('inventory shows stock health', async () => {
     await goTo('Inventory');
     await page.waitForSelector('text=Units on hand', { timeout: 15000 });
