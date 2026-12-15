@@ -115,6 +115,8 @@ function inFront(raw) {
     getAttribute: (selector, name, options) => one(selector).getAttribute(name, options),
     isVisible: (selector, options) => one(selector).isVisible(options),
     isChecked: (selector, options) => one(selector).isChecked(options),
+    /** A look behind the front, for the step that checks what is kept there. */
+    behind: (selector, options) => raw.locator(selector, options),
     async waitForSelector(selector, options = {}) {
       const state = options.state || 'visible';
       const target = one(selector);
@@ -4599,7 +4601,8 @@ try {
     await page.fill('input[placeholder^="Search by name"]', 'croissant');
     await goTo('Products');
     await page.waitForSelector('[data-tab-pane="/admin/products"][data-tab-active="true"]', { timeout: 15000 });
-    const behind = page.locator('[data-tab-pane="/admin/inventory"]');
+    // Looked for behind the front on purpose: the wrapper hides it from every other step.
+    const behind = page.behind('[data-tab-pane="/admin/inventory"]');
     if ((await behind.count()) !== 1) throw new Error('the inventory screen was taken down');
     if ((await behind.getAttribute('inert')) === null) throw new Error('the screen behind is not inert');
     if (await behind.isVisible()) throw new Error('the screen behind is showing');
