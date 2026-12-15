@@ -6,17 +6,86 @@
  * Assumes the API and client are already running (see `npm run e2e`).
  * Set E2E_SCREENSHOT_DIR to capture screenshots of each stage.
  */
-import { chromium } from 'playwright';
+import { chromium, selectors } from 'playwright';
 import { mkdirSync } from 'node:fs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:5173';
 const SHOT_DIR = process.env.E2E_SCREENSHOT_DIR || '';
 if (SHOT_DIR) mkdirSync(SHOT_DIR, { recursive: true });
 
+/*
+ * Only the screen in front.
+ *
+ * Every open tab keeps its screen mounted now (see the client's
+ * components/TabPanes.jsx): the register is still in the document while the
+ * inventory is on show, invisible and inert, with its discount box and its
+ * cart and its search field all still there. A selector written for one
+ * screen — `input[type=number]`, `tbody tr`, `button:has-text("Save")` —
+ * can now match something behind the one being looked at, and Playwright
+ * takes the first match and then waits for ever for it to become visible.
+ *
+ * So the page this test drives looks the way a person does: at what is in
+ * front. A selector engine that keeps an element only if it is not inside a
+ * screen behind another tab, or a dialog hidden with that screen, is added
+ * to the end of every selector by the wrapper below; everything else about
+ * the page is passed through untouched. A dialog is the one thing in front
+ * of whatever screen opened it, and a test that reaches for one still finds
+ * it, because it is outside the panes altogether.
+ */
+await selectors.register('front', () => ({
+  queryAll(root) {
+    if (!root || root.nodeType !== 1) return [];
+    return root.closest('[data-tab-active="false"], [hidden]') ? [] : [root];
+  },
+}));
+
+function inFront(raw) {
+  const front = (locator) => locator.locator('front=');
+  const one = (selector) => front(raw.locator(selector)).first();
+  const over = {
+    locator: (selector, options) => front(raw.locator(selector, options)),
+    getByRole: (...args) => front(raw.getByRole(...args)),
+    getByLabel: (...args) => front(raw.getByLabel(...args)),
+    getByText: (...args) => front(raw.getByText(...args)),
+    getByPlaceholder: (...args) => front(raw.getByPlaceholder(...args)),
+    getByTitle: (...args) => front(raw.getByTitle(...args)),
+    getByTestId: (...args) => front(raw.getByTestId(...args)),
+    click: (selector, options) => one(selector).click(options),
+    dblclick: (selector, options) => one(selector).dblclick(options),
+    fill: (selector, value, options) => one(selector).fill(value, options),
+    press: (selector, key, options) => one(selector).press(key, options),
+    check: (selector, options) => one(selector).check(options),
+    uncheck: (selector, options) => one(selector).uncheck(options),
+    hover: (selector, options) => one(selector).hover(options),
+    focus: (selector, options) => one(selector).focus(options),
+    selectOption: (selector, values, options) => one(selector).selectOption(values, options),
+    setInputFiles: (selector, files, options) => one(selector).setInputFiles(files, options),
+    inputValue: (selector, options) => one(selector).inputValue(options),
+    innerText: (selector, options) => one(selector).innerText(options),
+    textContent: (selector, options) => one(selector).textContent(options),
+    getAttribute: (selector, name, options) => one(selector).getAttribute(name, options),
+    isVisible: (selector, options) => one(selector).isVisible(options),
+    isChecked: (selector, options) => one(selector).isChecked(options),
+    async waitForSelector(selector, options = {}) {
+      const state = options.state || 'visible';
+      const target = one(selector);
+      await target.waitFor({ state, timeout: options.timeout });
+      return state === 'visible' || state === 'attached' ? target.elementHandle({ timeout: options.timeout }) : null;
+    },
+  };
+  return new Proxy(raw, {
+    get(target, prop) {
+      if (prop in over) return over[prop];
+      const value = Reflect.get(target, prop);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
 const browser = await chromium.launch({
   executablePath: process.env.E2E_CHROMIUM_PATH || undefined,
 });
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const page = inFront(await browser.newPage({ viewport: { width: 1440, height: 900 } }));
 
 // The unknown-barcode check deliberately provokes a 404 from the lookup
 // endpoint, so failed responses are tracked by URL rather than trusting the
@@ -278,6 +347,16 @@ async function confirmDialog(title, action) {
 async function goTo(title) {
   const link = `a[title="${title}"]:visible`;
   /*
+   * Afresh. Every tab keeps its screen now, so going somewhere you have
+   * already been finds the search you typed and the filter you ticked still
+   * in place — which is the point of the app, and the undoing of a test
+   * written step by step on the assumption that each screen starts clean.
+   * So this helper closes the destination's tab first, if it is open and not
+   * the one in front, and the screen mounts anew as it always did. The
+   * keeping itself is checked by the steps that switch tabs on the strip.
+   */
+  await closeTab(title);
+  /*
    * The rail is an accordion: the group holding a screen may be folded, and
    * arriving somewhere opens that screen's group and folds the one you were
    * just looking at. So a link counted a moment ago can be gone by the time it
@@ -295,7 +374,26 @@ async function goTo(title) {
     }
   }
   await openMenu();
+  // The register has no strip; the menu page does, so the closing happens here.
+  await closeTab(title);
   await page.locator(link).first().click({ timeout: 15000 });
+}
+
+/** Close the tab called `title` if it is open behind the one in front. */
+async function closeTab(title) {
+  const strip = page.locator('nav[aria-label="Open pages"]');
+  if (!(await strip.count())) return;
+  const current = await strip
+    .locator('button[aria-current="page"]')
+    .first()
+    .innerText({ timeout: 2000 })
+    .catch(() => '');
+  if (current.trim() === title) return;
+  const closer = strip.locator(`button[aria-label="Close ${title}"]`);
+  if (!(await closer.count())) return;
+  await strip.locator('button', { hasText: title }).first().hover().catch(() => {});
+  await closer.first().click({ timeout: 5000 });
+  await page.waitForTimeout(150);
 }
 
 
