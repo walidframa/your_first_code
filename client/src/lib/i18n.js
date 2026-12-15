@@ -274,6 +274,38 @@ const AR = {
   'Loading…': 'جارٍ التحميل…',
   Yes: 'نعم',
   No: 'لا',
+
+  // — find anything ———————————————————————————————————————————————
+  'Search the app': 'ابحث في التطبيق',
+  'Find a screen, a setting, a product, a customer…': 'ابحث عن شاشة أو إعداد أو منتج أو زبون…',
+  'Screens, settings, products, customers, papers, sales and repairs':
+    'الشاشات والإعدادات والمنتجات والزبائن والفواتير والمبيعات والتصليحات',
+  'Go to': 'الانتقال إلى',
+  Results: 'النتائج',
+  'Nothing found for': 'لا نتائج لـ',
+  'Searching…': 'جارٍ البحث…',
+  Archived: 'مؤرشف',
+  'Walk-in': 'زبون عابر',
+  'Your company': 'شركتك',
+  Theme: 'المظهر',
+  'Text size': 'حجم الخط',
+  'Notifications on your phone': 'إشعارات على هاتفك',
+  'Product pictures': 'صور المنتجات',
+  'Install the app': 'تثبيت التطبيق',
+  'Your password': 'كلمة مرورك',
+  'Exchange rate': 'سعر الصرف',
+  Backups: 'النسخ الاحتياطية',
+  'The shop’s day': 'يوم المحل',
+  'New product': 'منتج جديد',
+  'New purchase invoice': 'فاتورة شراء جديدة',
+  'New sales invoice': 'فاتورة بيع جديدة',
+  'New quotation': 'عرض سعر جديد',
+  'Purchase invoice': 'فاتورة شراء',
+  'Sales invoice': 'فاتورة بيع',
+  Quotation: 'عرض سعر',
+  'Sales order': 'طلب بيع',
+  'Sales return': 'مرتجع بيع',
+  'Purchase return': 'مرتجع شراء',
 };
 
 const DICTS = { ar: AR };

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { ArrowLeft, Search, Smartphone, X } from 'lucide-react';
 import api from '../api';
 import { useAuth } from '../context/AuthContext';
@@ -32,7 +32,10 @@ export default function Lookup() {
   const { branch, total } = useBranch();
   const { rate, toLbp } = useSettings();
   const [products, setProducts] = useState(null);
-  const [search, setSearch] = useState('');
+  /* Sent here with something to look up already — from the find-anything box,
+     for whoever may see a product but not edit the catalogue. */
+  const [params] = useSearchParams();
+  const [search, setSearch] = useState(() => params.get('q') || '');
   const [scanning, setScanning] = useState(false);
   const [open, setOpen] = useState(null);
   const [handset, setHandset] = useState(null);

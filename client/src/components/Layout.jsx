@@ -16,6 +16,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Receipt,
+  Search,
   Store,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -23,6 +24,7 @@ import BranchSwitcher from './BranchSwitcher';
 import { cx } from './ui';
 import { COUNTER_NAV, allowedGroups, allowedItems } from '../lib/nav';
 import { useLicence } from '../context/LicenceContext';
+import SearchPalette, { useSearchShortcut } from './SearchPalette';
 
 /**
  * One row of the rail.
@@ -73,6 +75,14 @@ export default function Layout() {
   const { pathname } = useLocation();
   const { branchId, viewingAll } = useBranch();
   const t = useT();
+
+  /*
+   * Find anything, from anywhere. The box itself lives on the dashboard and
+   * the menu page; this is the same box as a dialog, for every other screen —
+   * a row at the top of the rail, a button on the phone's bar, and Ctrl+K.
+   */
+  const [searching, setSearching] = useState(false);
+  useSearchShortcut(() => setSearching(true));
 
   /*
    * Wide by default, and a preference rather than a state: an icon nobody has
@@ -285,6 +295,30 @@ export default function Layout() {
         <BranchSwitcher expanded={expanded} />
 
         <nav className="flex w-full flex-col gap-1">
+          {/* Above the menu, because it is the shorter way to most of what the
+              menu holds — and the only way to a setting or a record by name. */}
+          <button
+            type="button"
+            onClick={() => setSearching(true)}
+            title={t('Search')}
+            aria-label={t('Search')}
+            data-open-search=""
+            className={cx(
+              'group relative flex items-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white',
+              expanded ? 'h-10 gap-3 px-3' : 'h-11 justify-center px-0',
+            )}
+          >
+            <Search size={18} className="shrink-0" aria-hidden="true" />
+            {expanded && <span className="truncate text-sm font-medium">{t('Search')}</span>}
+            {expanded && (
+              <kbd
+                className="ms-auto rounded border border-slate-700 px-1.5 py-0.5 font-sans text-[10px] font-medium text-slate-500"
+                aria-hidden="true"
+              >
+                Ctrl K
+              </kbd>
+            )}
+          </button>
           {/* The same list at a size a finger can land on. Kept at the top of
               the rail rather than buried in the back office, because on a touch
               screen it is the menu somebody actually uses. */}
@@ -469,6 +503,21 @@ export default function Layout() {
             <span className="hidden sm:inline">{t('Menu')}</span>
           </NavLink>
 
+          {/* The rail carries the same button; two is one to wonder about. */}
+          <button
+            type="button"
+            onClick={() => setSearching(true)}
+            title={t('Search')}
+            aria-label={t('Search')}
+            data-open-search=""
+            className={cx(
+              'flex h-10 items-center rounded-xl px-2.5 text-slate-700 transition hover:bg-slate-100',
+              showRail && 'desk:hidden',
+            )}
+          >
+            <Search size={20} aria-hidden="true" />
+          </button>
+
           {/*
            * Which shop this is, wherever the rail is not.
            *
@@ -612,6 +661,7 @@ export default function Layout() {
         />
       </main>
 
+      <SearchPalette open={searching} onClose={() => setSearching(false)} />
       <PhoneTabs />
       {/* Copies each column's heading onto the cells under it, so the
           stylesheet can turn a row into a card on a phone. Renders nothing. */}

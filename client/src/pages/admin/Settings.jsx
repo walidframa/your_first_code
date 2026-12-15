@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useLocation } from 'react-router';
 import { ArrowRight, History, MonitorCheck, MonitorDown, Save } from 'lucide-react';
+import { useTabActive } from '../../context/TabPaneContext';
 import api from '../../api';
 import PageHeader from '../../components/PageHeader';
 import CompanySettings from '../../components/CompanySettings';
@@ -250,6 +252,49 @@ export default function Settings() {
     loadHistory();
   }, [loadHistory]);
 
+  /*
+   * Sent to one card on this page — `/admin/settings#rate` from the
+   * find-anything box. Every card has an id below; the one named is scrolled
+   * to and lit for a moment, because a page of a dozen cards that merely
+   * opens at the top has not answered "where is the exchange rate".
+   *
+   * Keyed on the location's key rather than the hash, so asking for the same
+   * card twice scrolls to it twice; and only when this tab is the one in
+   * front, because a screen kept alive behind another must not scroll.
+   */
+  const location = useLocation();
+  const inFront = useTabActive();
+  useEffect(() => {
+    if (!inFront || !location.hash) return undefined;
+    const card = document.getElementById(location.hash.slice(1));
+    if (!card) return undefined;
+    const lit = ['ring-2', 'ring-brand-500', 'ring-offset-4', 'ring-offset-slate-100'];
+    card.classList.add(...lit);
+    /*
+     * Brought into view, and kept there while the page settles. Every card
+     * above this one fetches its own settings and grows when they arrive, so
+     * a single scroll on arrival lands on the card and is then pushed off it
+     * by the company form filling in. The scroll is repeated for a moment
+     * each time something above changes size — and stops the instant the
+     * person scrolls for themselves, because then it is their page.
+     */
+    const bring = () => card.scrollIntoView({ block: 'start' });
+    bring();
+    const body = card.closest('[data-settings-body]');
+    const watcher = typeof ResizeObserver === 'function' && body ? new ResizeObserver(bring) : null;
+    if (watcher) for (const child of body.children) watcher.observe(child);
+    const letGo = () => watcher?.disconnect();
+    for (const ev of ['wheel', 'touchstart', 'keydown']) body?.addEventListener(ev, letGo, { passive: true });
+    const settled = setTimeout(letGo, 2000);
+    const unlit = setTimeout(() => card.classList.remove(...lit), 2200);
+    return () => {
+      clearTimeout(settled);
+      clearTimeout(unlit);
+      letGo();
+      for (const ev of ['wheel', 'touchstart', 'keydown']) body?.removeEventListener(ev, letGo);
+    };
+  }, [location.key, location.hash, inFront]);
+
   const rateNum = Number(rate);
   const stepNum = Number(step);
   const valid = Number.isFinite(rateNum) && rateNum > 0 && Number.isFinite(stepNum) && stepNum >= 1;
@@ -285,35 +330,43 @@ export default function Settings() {
         subtitle="Your company, the exchange rate, and how currency is shown"
       />
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+      <div data-settings-body="" className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
         {/* Who the shop is comes first: it is on every piece of paper that
             leaves the counter, and it is set once and then forgotten. */}
-        <div className="mb-4 max-w-4xl">
+        <div id="company" className="mb-4 max-w-4xl scroll-mt-4 rounded-xl transition-shadow">
           <CompanySettings />
         </div>
 
         <div className="mb-4 grid max-w-4xl gap-4 sm:grid-cols-2">
-          <LanguageChoice />
-          <Theme />
-          <TextSize />
+          <div id="language" className="scroll-mt-4 rounded-xl transition-shadow">
+            <LanguageChoice />
+          </div>
+          <div id="theme" className="scroll-mt-4 rounded-xl transition-shadow">
+            <Theme />
+          </div>
+          <div id="text-size" className="scroll-mt-4 rounded-xl transition-shadow">
+            <TextSize />
+          </div>
         </div>
 
         {/* Where the owner finds out what the till is doing while they are
             somewhere else. Above the machine-shaped settings below it, because
             it is the one on this page somebody comes here on purpose to set. */}
-        <div className="mb-4 max-w-4xl">
+        <div id="telegram" className="mb-4 max-w-4xl scroll-mt-4 rounded-xl transition-shadow">
           <TelegramSettings />
         </div>
 
         {/* Almost nobody opens this — the free libraries work with nothing set
             up. It is here for the shop whose stock they have nothing for. */}
-        <div className="mb-4 max-w-4xl">
+        <div id="photos" className="mb-4 max-w-4xl scroll-mt-4 rounded-xl transition-shadow">
           <PhotoSourceSettings />
         </div>
 
         <div className="mb-4 grid max-w-4xl gap-4 sm:grid-cols-2">
-          <InstallApp />
-          <Card className="p-5">
+          <div id="install" className="scroll-mt-4 rounded-xl transition-shadow">
+            <InstallApp />
+          </div>
+          <Card id="password" className="scroll-mt-4 p-5 transition-shadow">
             <h2 className="text-sm font-semibold text-slate-900">Your password</h2>
             <p className="mt-0.5 mb-4 text-xs text-slate-500">
               Changing it signs out every other device this account is open on — which is the point
@@ -324,28 +377,28 @@ export default function Settings() {
         </div>
 
         {/* Boring until the day it is the only thing that matters. */}
-        <div className="mb-4 max-w-4xl">
+        <div id="backups" className="mb-4 max-w-4xl scroll-mt-4 rounded-xl transition-shadow">
           <Backups />
         </div>
 
         {/* Set once and then forgotten — but wrong by default until it is. */}
-        <div className="mb-4 max-w-4xl">
+        <div id="tax" className="mb-4 max-w-4xl scroll-mt-4 rounded-xl transition-shadow">
           <TaxSettings />
         </div>
 
         {/* The same kind of setting, and the one that decides whether every
             report on the next screen agrees with the shop's own day. */}
-        <div className="mb-4 max-w-4xl">
+        <div id="clock" className="mb-4 max-w-4xl scroll-mt-4 rounded-xl transition-shadow">
           <ShopClock />
         </div>
 
         {/* Nothing at all until somebody from outside the shop has been in it. */}
-        <div className="mb-4 max-w-4xl">
+        <div id="support" className="mb-4 max-w-4xl scroll-mt-4 rounded-xl transition-shadow">
           <SupportVisits />
         </div>
 
         <div className="grid max-w-4xl gap-4 sm:grid-cols-2">
-          <Card className="p-5">
+          <Card id="rate" className="scroll-mt-4 p-5 transition-shadow">
             <h2 className="text-sm font-semibold text-slate-900">Exchange rate</h2>
             <p className="mt-0.5 mb-4 text-xs text-slate-500">
               Products are priced in US dollars. Lebanese pounds are calculated from this rate

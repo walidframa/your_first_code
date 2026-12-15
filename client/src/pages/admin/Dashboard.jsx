@@ -4,6 +4,7 @@ import { AlertTriangle, XCircle } from 'lucide-react';
 import api from '../../api';
 import { useLive } from '../../lib/live';
 import PageHeader from '../../components/PageHeader';
+import AppSearch from '../../components/AppSearch';
 import ColumnPicker from '../../components/ColumnPicker';
 import { useColumns } from '../../lib/tableColumns';
 import { RevenueChart, TopSellers, PaymentMix } from '../../components/charts';
@@ -235,6 +236,18 @@ export default function Dashboard() {
       </PageHeader>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+        {/*
+         * Find anything, from the screen the owner opens first.
+         *
+         * Asked for in these words: "a search bar in the dashboard where I can
+         * search for features and tabs and settings and everything in the
+         * app". Screens, settings cards, products, customers, papers, sales
+         * and repairs, from one box — see AppSearch. Ctrl+K opens the same
+         * box on every other screen.
+         */}
+        <div className="mb-5 max-w-3xl">
+          <AppSearch size="lg" />
+        </div>
         {/*
           * The failure wins even when a previous range is still in hand.
           * Holding the old figures on screen under the new range's label would
