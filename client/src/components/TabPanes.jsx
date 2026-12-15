@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Routes, useLocation } from 'react-router';
 import { useTabs } from '../context/TabsContext';
 import { TabPaneContext } from '../context/TabPaneContext';
@@ -52,7 +52,32 @@ function TabPane({ path, active }) {
    * at `?number=…`, and must keep seeing that after another tab goes in front.
    */
   const last = useRef(location);
-  useEffect(() => {
+  const wasActive = useRef(active);
+  /*
+   * Coming back *with a new address* is an arrival, not a return.
+   *
+   * Raising a document ends with "open the list, showing the paper just
+   * saved": `/admin/documents?document=12`. The list reads that once, when it
+   * mounts — deliberately, so closing the paper does not reopen it — and when
+   * there was one screen at a time the list was mounted afresh on the way
+   * back, and read it. Kept alive, it had already read its address, and the
+   * new paper never opened. So a tab that comes back in front at a different
+   * search or state than it last showed is rebuilt, the way it always was;
+   * one that comes back to its bare path — the strip, the rail — is kept,
+   * with everything on it. A screen changing its own search while in front,
+   * the way a list writes its filter into the address, is neither: it never
+   * left.
+   */
+  const [arrival, setArrival] = useState(0);
+  useLayoutEffect(() => {
+    if (active && !wasActive.current) {
+      const prev = last.current;
+      const explicit = location.search !== '' || location.state != null;
+      if (explicit && (location.search !== prev.search || location.state !== prev.state)) {
+        setArrival((n) => n + 1);
+      }
+    }
+    wasActive.current = active;
     if (active) last.current = location;
   }, [active, location]);
   const shown = active ? location : last.current;
@@ -70,7 +95,9 @@ function TabPane({ path, active }) {
       data-tab-active={active ? 'true' : 'false'}
     >
       <TabPaneContext.Provider value={value}>
-        <Routes location={shown}>{SHELL_ROUTES}</Routes>
+        <div key={arrival} className="flex min-h-0 flex-1 flex-col">
+          <Routes location={shown}>{SHELL_ROUTES}</Routes>
+        </div>
       </TabPaneContext.Provider>
     </div>
   );
