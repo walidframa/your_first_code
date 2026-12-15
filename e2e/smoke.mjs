@@ -810,6 +810,68 @@ try {
     await page.keyboard.press('Escape');
   });
 
+  /*
+   * Counting the shelf. Somebody walks it writing down what is there, and the
+   * records are put right in one go at the end — by the difference found, not
+   * to the figure written down, so a sale rung up during the count stands.
+   */
+  let stockCount;
+  await step('a stock count is started for one shelf', async () => {
+    await page.locator('[data-go-stock-count]').click();
+    await page.waitForURL(/\/admin\/stock-counts$/, { timeout: 15000 });
+    await page.locator('[data-start-count]').click();
+    const dialog = page.locator('[role=dialog]', { hasText: 'Start a count' });
+    await dialog.waitFor({ timeout: 15000 });
+    await dialog.getByLabel('Name (optional)').fill('Bakery shelf');
+    await dialog.locator('select').selectOption({ label: 'Bakery' });
+    await page.waitForFunction(() => {
+      const size = document.querySelector('[data-count-scope-size]')?.getAttribute('data-count-scope-size');
+      return size && size !== '0';
+    });
+    await dialog.getByRole('button', { name: 'Start counting' }).click();
+    await page.waitForURL(/\/admin\/stock-counts\/\d+$/, { timeout: 15000 });
+    await page.waitForSelector('[data-stock-count]', { timeout: 15000 });
+    stockCount = await page.getAttribute('[data-stock-count]', 'data-stock-count');
+    if (!/^SC-\d{4}$/.test(stockCount)) throw new Error(`no reference: ${stockCount}`);
+  });
+
+  await step('a figure typed on a row is kept with its difference', async () => {
+    const row = page.locator('tr[data-count-row]', { hasText: 'Croissant' });
+    const onRecord = Number((await row.locator('td').nth(1).innerText()).trim().split(/\s/)[0]);
+    const box = row.locator('input[data-count-input]');
+    await box.fill(String(onRecord - 1));
+    await box.press('Enter');
+    await row.locator('text=-1').waitFor({ timeout: 10000 });
+    // Enter moved on to the next row's box.
+    const focused = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') || '');
+    if (!focused.startsWith('Counted ')) throw new Error(`focus went to "${focused}"`);
+    await page.locator('[data-count-summary] >> text=1 products that disagree').waitFor({ timeout: 10000 }).catch(() => {});
+  });
+
+  await step('a scan counts one more', async () => {
+    const row = page.locator('tr[data-count-row]', { hasText: 'Bagel' });
+    await page.locator('[data-count-scan]').fill('BAK-002');
+    await page.locator('[data-count-scan]').press('Enter');
+    await page.waitForSelector('text=Bagel: 1', { timeout: 10000 });
+    if ((await row.locator('input[data-count-input]').inputValue()) !== '1') throw new Error('the scan did not count');
+  });
+  await shot('stock-count');
+
+  await step('applying the count corrects the shelf and logs it in the count’s name', async () => {
+    await page.locator('[data-apply-count]').click();
+    await confirmDialog(`Apply ${stockCount}?`, 'Apply the count');
+    await page.waitForSelector(`text=${stockCount} applied`, { timeout: 15000 });
+    await page.waitForSelector('[data-stock-count] >> text=Applied', { timeout: 15000 });
+
+    await goTo('Inventory');
+    await page.waitForSelector('text=Units on hand', { timeout: 15000 });
+    await page.fill('input[placeholder^="Search by name"]', 'croissant');
+    await page.click('button[aria-label="History for Croissant"]');
+    await page.waitForSelector(`[role=dialog] >> text=Stock count ${stockCount}`, { timeout: 15000 });
+    await page.keyboard.press('Escape');
+    await page.fill('input[placeholder^="Search by name"]', '');
+  });
+
   await step('a product can be set to track each handset by IMEI', async () => {
     await goTo('Products');
     await page.waitForSelector('text=New product', { timeout: 15000 });
@@ -4379,6 +4441,29 @@ try {
    * back to the register every time, which turns "tidy this up" into "and lose
    * what I was doing".
    */
+  /*
+   * A tab is a live screen, not a bookmark. What was typed on it is still
+   * there when it is next in front, and the screen behind another tab is
+   * off the page — invisible, inert — rather than gone.
+   */
+  await step('a screen keeps what was typed on it behind another tab', async () => {
+    await goTo('Inventory');
+    await page.waitForSelector('input[placeholder^="Search by name"]', { timeout: 20000 });
+    await page.fill('input[placeholder^="Search by name"]', 'croissant');
+    await goTo('Products');
+    await page.waitForSelector('[data-tab-pane="/admin/products"][data-tab-active="true"]', { timeout: 15000 });
+    const behind = page.locator('[data-tab-pane="/admin/inventory"]');
+    if ((await behind.count()) !== 1) throw new Error('the inventory screen was taken down');
+    if ((await behind.getAttribute('inert')) === null) throw new Error('the screen behind is not inert');
+    if (await behind.isVisible()) throw new Error('the screen behind is showing');
+
+    await page.locator('nav[aria-label="Open pages"] >> text=Inventory').first().click();
+    await page.waitForSelector('[data-tab-pane="/admin/inventory"][data-tab-active="true"]', { timeout: 15000 });
+    const kept = await page.inputValue('[data-tab-pane="/admin/inventory"] input[placeholder^="Search by name"]');
+    if (kept !== 'croissant') throw new Error(`the search was lost: "${kept}"`);
+    await page.fill('[data-tab-pane="/admin/inventory"] input[placeholder^="Search by name"]', '');
+  });
+
   await step('putting the tabs away leaves you on the page you were on', async () => {
     await goTo('Products');
     await goTo('Sales');

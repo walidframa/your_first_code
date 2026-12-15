@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { apiBase } from './server.js';
+import { useTabActive } from '../context/TabPaneContext.jsx';
 
 /**
  * Hearing about changes made on other screens.
@@ -91,12 +92,26 @@ export function useLive(onChange, topics = null) {
   latest.current = onChange;
   const key = Array.isArray(topics) ? topics.join(',') : '';
 
+  /*
+   * A screen behind another tab does not reload on every change — that is
+   * the polling the tabs were once unmounted to avoid. It remembers that
+   * something changed, and reloads once when it is next in front.
+   */
+  const active = useTabActive();
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const pending = useRef(null);
+
   useEffect(() => {
     const wanted = key ? key.split(',') : null;
     let timer = null;
     const listener = (event) => {
       if (event.origin && event.origin === CLIENT_ID) return;
       if (wanted && !wanted.includes(event.topic)) return;
+      if (!activeRef.current) {
+        pending.current = event;
+        return;
+      }
       clearTimeout(timer);
       timer = setTimeout(() => latest.current?.(event), 400);
     };
@@ -108,4 +123,12 @@ export function useLive(onChange, topics = null) {
       if (listeners.size === 0) disconnect();
     };
   }, [key]);
+
+  useEffect(() => {
+    if (!active || !pending.current) return undefined;
+    const event = pending.current;
+    pending.current = null;
+    const timer = setTimeout(() => latest.current?.(event), 50);
+    return () => clearTimeout(timer);
+  }, [active]);
 }

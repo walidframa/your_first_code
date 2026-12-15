@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { titleFor } from '../lib/tabTitles';
+import { panesToKeep, touch } from '../lib/tabPanes';
 
 /**
  * The pages somebody has open, as tabs across the top.
@@ -9,15 +10,19 @@ import { titleFor } from '../lib/tabTitles';
  * when a customer asks what a phone costs in the other branch, and the honest
  * shape of that is two pages open, not a trail of back buttons.
  *
- * Tabs are a *list of places*, not a list of live screens: switching to one
- * navigates to it. Keeping every open page mounted would preserve every filter
- * and scroll position, and would also keep half a dozen screens polling and
- * re-rendering behind a till that has to stay quick on a tablet from 2019.
+ * A tab is a live screen. Switching to another one hides the screen you were
+ * on rather than throwing it away, so coming back finds the search you had
+ * typed, the row you had scrolled to and the dialog you had half filled in,
+ * exactly as you left them. The shop asked for this in so many words: a count
+ * abandoned because somebody went to look up a price is a count done twice.
  *
- * The one place that trade would have cost real money is the register, whose
- * cart is somebody's actual sale — so the cart is kept in session storage and
- * comes back with the page. Everything else re-reads from the server, which is
- * where the truth is anyway.
+ * They used to be a list of places, each re-read from the server on arrival,
+ * to keep half a dozen screens from polling behind a till on an old tablet.
+ * The cost of keeping them is paid differently now: a hidden screen does not
+ * reload on changes made elsewhere — it reloads once, when it is next looked
+ * at (see lib/live.js and lib/revalidate.js) — and only the tabs looked at
+ * this session are mounted, up to a cap (see lib/tabPanes.js). The cart is
+ * still in session storage as well, because a reload must not lose a sale.
  */
 
 const TabsContext = createContext(null);
@@ -64,6 +69,17 @@ export function TabsProvider({ children }) {
     );
   }, [path]);
 
+  /*
+   * Which tabs have a screen behind them — every one looked at since the page
+   * loaded, most recent first. Not stored: a reload starts from nothing, and
+   * each tab gets its screen back the first time it is opened.
+   */
+  const [recent, setRecent] = useState([]);
+  useEffect(() => {
+    setRecent((prev) => touch(prev, path));
+  }, [path]);
+  const panes = useMemo(() => panesToKeep(tabs, recent, path), [tabs, recent, path]);
+
   const close = useCallback(
     (target) => {
       setTabs((prev) => {
@@ -100,8 +116,8 @@ export function TabsProvider({ children }) {
   }, [path]);
 
   const value = useMemo(
-    () => ({ tabs, active: path, close, closeAll, open: (to) => navigate(to) }),
-    [tabs, path, close, closeAll, navigate],
+    () => ({ tabs, panes, active: path, close, closeAll, open: (to) => navigate(to) }),
+    [tabs, panes, path, close, closeAll, navigate],
   );
 
   return <TabsContext.Provider value={value}>{children}</TabsContext.Provider>;

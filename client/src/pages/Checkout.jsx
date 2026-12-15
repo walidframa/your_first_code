@@ -60,6 +60,7 @@ import {
 import { useSettings, lbp } from '../context/SettingsContext';
 import { useConfirm } from '../components/ConfirmProvider';
 import { useAuth } from '../context/AuthContext';
+import { useTabActive } from '../context/TabPaneContext';
 import BarcodeScanner, { ScanButton, canScan } from '../components/BarcodeScanner';
 import PackEditor from '../components/PackEditor';
 
@@ -1328,8 +1329,11 @@ export default function Checkout() {
    * F4 opens the shelf of held ones. Holding is a queue-length problem, and
    * reaching for the mouse is exactly what there is no time for.
    */
+  const inFront = useTabActive();
   useEffect(() => {
     function onKey(e) {
+      // Behind another tab, the keys are that tab's.
+      if (!inFront) return;
       if (e.key === '/' && document.activeElement !== searchRef.current) {
         e.preventDefault();
         searchRef.current?.focus();
@@ -1370,7 +1374,7 @@ export default function Checkout() {
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [cart.length, receipt]);
+  }, [cart.length, receipt, inFront]);
 
   return (
     /*

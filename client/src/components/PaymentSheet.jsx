@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Banknote, CreditCard, Delete, Layers, Smartphone, Wallet } from 'lucide-react';
 import { Button, Modal, cx, money } from './ui';
 import { useT } from '../context/LanguageContext';
+import { useTabActive } from '../context/TabPaneContext';
 import { useSettings, lbp } from '../context/SettingsContext';
 import { splitStatus, suggestSplit } from '../lib/change';
 import SplitPayment from './SplitPayment';
@@ -184,8 +185,9 @@ export default function PaymentSheet({
    * Only while the cash sheet is up, and never over a modifier — Ctrl+R has to
    * keep reloading the page.
    */
+  const inFront = useTabActive();
   useEffect(() => {
-    if (!open || method !== 'cash') return undefined;
+    if (!open || method !== 'cash' || !inFront) return undefined;
 
     const onKey = (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -224,7 +226,7 @@ export default function PaymentSheet({
     // it changes — cheap, and the alternative is a listener typing into a
     // stale field.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, method, active, usdEntry, lbpEntry, touched.LBP, covered, overGiving, submitting]);
+  }, [open, method, active, usdEntry, lbpEntry, touched.LBP, covered, overGiving, submitting, inFront]);
 
   /**
    * Give the whole change in one currency.

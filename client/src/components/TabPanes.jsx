@@ -1,0 +1,77 @@
+import { useEffect, useMemo, useRef } from 'react';
+import { Routes, useLocation } from 'react-router';
+import { useTabs } from '../context/TabsContext';
+import { TabPaneContext } from '../context/TabPaneContext';
+import { SHELL_ROUTES } from '../shellRoutes';
+import { cx } from './ui';
+
+/**
+ * The open tabs' screens, all mounted, one of them showing.
+ *
+ * Each tab is a `<Routes>` of its own, matched against the tab's address
+ * rather than the browser's, so the screen behind an inactive tab goes on
+ * thinking it is at its own address — its search params, its order number —
+ * while the browser's bar shows the tab in front. The router scopes
+ * `useLocation` and `useNavigate` to the location it was given, which is
+ * what makes this work without each screen knowing about it.
+ *
+ * Hidden by visibility rather than by display. A screen taken out of layout
+ * forgets how far it was scrolled and measures its lists as zero rows tall;
+ * one that is merely invisible keeps both. `inert` keeps the keyboard and the
+ * screen reader out of it, so Tab never lands on a field nobody can see.
+ *
+ * Keyed on the branch, so switching branches still rebuilds every screen —
+ * nearly every one fetches on mount, and remounting is what makes "the shop
+ * I am looking at changed" correct by construction.
+ */
+export default function TabPanes({ branchKey }) {
+  const { panes, active } = useTabs();
+  /*
+   * The one on show comes first in the document. Nothing visual depends on
+   * the order — the others are invisible — but anything that reads the page
+   * from the top (a screen reader, a test looking for "the search box") finds
+   * the screen in front before the ones behind it, as it did when there was
+   * only ever one screen. React keeps each pane's state across the reorder;
+   * it moves the node rather than rebuilding it.
+   */
+  const ordered = [active, ...panes.filter((p) => p !== active)].filter((p) => panes.includes(p));
+  return (
+    <div key={branchKey} className="relative min-h-0 flex-1 overflow-hidden">
+      {ordered.map((path) => (
+        <TabPane key={path} path={path} active={path === active} />
+      ))}
+    </div>
+  );
+}
+
+function TabPane({ path, active }) {
+  const location = useLocation();
+  /*
+   * The address this screen last had while it was in front, search and state
+   * included — a tab is keyed on its path, but the screen may have been opened
+   * at `?number=…`, and must keep seeing that after another tab goes in front.
+   */
+  const last = useRef(location);
+  useEffect(() => {
+    if (active) last.current = location;
+  }, [active, location]);
+  const shown = active ? location : last.current;
+
+  const value = useMemo(() => ({ active }), [active]);
+  return (
+    <div
+      className={cx(
+        'absolute inset-0 flex flex-col',
+        active ? 'animate-page-in' : 'invisible pointer-events-none',
+      )}
+      inert={!active}
+      aria-hidden={active ? undefined : true}
+      data-tab-pane={path}
+      data-tab-active={active ? 'true' : 'false'}
+    >
+      <TabPaneContext.Provider value={value}>
+        <Routes location={shown}>{SHELL_ROUTES}</Routes>
+      </TabPaneContext.Provider>
+    </div>
+  );
+}

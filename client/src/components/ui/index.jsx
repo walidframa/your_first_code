@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useTabActive } from '../../context/TabPaneContext';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -367,14 +368,21 @@ export function StockBadge({ stock, reorderPoint = 5, byBranch = null }) {
 /* ----------------------------------------------------------------- Modal */
 
 export function Modal({ open, onClose, title, subtitle, children, footer, size = 'md', className }) {
+  /*
+   * Opened from a screen that is behind another tab now. The dialog is kept —
+   * whatever was typed into it is still there when the tab comes back — but
+   * drawn nowhere, and Escape belongs to the screen in front.
+   */
+  const inFront = useTabActive();
+
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open || !inFront) return undefined;
     const onKey = (e) => {
       if (e.key === 'Escape') onClose?.();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open, onClose, inFront]);
 
   if (!open) return null;
 
@@ -423,6 +431,7 @@ export function Modal({ open, onClose, title, subtitle, children, footer, size =
   return createPortal(
     <div
       className="animate-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]"
+      hidden={!inFront}
       /*
        * **The backdrop does not close it.**
        *

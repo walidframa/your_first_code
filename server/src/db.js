@@ -3008,6 +3008,46 @@ function allowSecondLife() {
 allowSecondLife();
 
 /*
+ * A stock count: somebody walks the shelves with the screen and types or scans
+ * what is actually there. Each product counted is a line, with the shelf
+ * figure *as it was when counted* beside what was found — the difference is
+ * what gets applied, so a sale rung up while the count was going on is not
+ * counted twice. Handsets are counted by scanning their IMEIs; which ones
+ * were seen is kept on the line, so the missing ones can be named.
+ */
+db.exec(`
+  CREATE TABLE IF NOT EXISTS stock_counts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    reference TEXT NOT NULL,
+    branch_id INTEGER REFERENCES branches(id),
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'applied', 'cancelled')),
+    name TEXT,
+    category_id INTEGER REFERENCES categories(id),
+    query TEXT,
+    note TEXT,
+    started_by INTEGER REFERENCES users(id),
+    started_at TEXT NOT NULL DEFAULT (datetime('now')),
+    finished_by INTEGER REFERENCES users(id),
+    finished_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_stock_counts_branch ON stock_counts(branch_id, status);
+
+  CREATE TABLE IF NOT EXISTS stock_count_lines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    count_id INTEGER NOT NULL REFERENCES stock_counts(id),
+    product_id INTEGER NOT NULL REFERENCES products(id),
+    expected INTEGER NOT NULL,
+    counted INTEGER NOT NULL,
+    imeis TEXT,
+    note TEXT,
+    counted_by INTEGER REFERENCES users(id),
+    counted_at TEXT NOT NULL DEFAULT (datetime('now')),
+    applied_delta INTEGER,
+    UNIQUE (count_id, product_id)
+  );
+`);
+
+/*
  * What an invoice cost or charged beyond its lines.
  *
  * Shipping, customs, a commission: a delivery of fifty phones with a $100

@@ -27,3 +27,8 @@ test('the list it came from is still called what it was', () => {
 test('an ordinary child page still borrows its parent', () => {
   assert.match(titleFor('/admin/orders/48'), /48$/);
 });
+
+test('a stock count is called by its reference', () => {
+  assert.equal(titleFor('/admin/stock-counts/12'), 'SC-0012');
+  assert.equal(titleFor('/admin/stock-counts'), 'Stock count');
+});
