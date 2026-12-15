@@ -39,8 +39,57 @@ await selectors.register('front', () => ({
   },
 }));
 
+/**
+ * Has the last navigation landed?
+ *
+ * The address bar changes the moment a link is clicked; the screen it names
+ * comes to the front a beat later, when React commits the transition. A
+ * selector resolved in that beat finds the *old* screen's button — and, that
+ * screen being kept alive, the button stays attached, so Playwright waits on
+ * it for ever instead of looking again. (Unmounted, it would have been
+ * detached, and looked up afresh.) So every action first waits until the
+ * screen in front is the one the address names.
+ */
+async function settled(raw) {
+  await raw
+    .waitForFunction(
+      () => {
+        const front = document.querySelector('[data-tab-pane][data-tab-active="true"]');
+        return !front || front.getAttribute('data-tab-pane') === location.pathname;
+      },
+      null,
+      { timeout: 15000 },
+    )
+    .catch(() => {});
+}
+
+/*
+ * Locator methods that return another locator, kept synchronous so that
+ * `page.locator(a).locator(b).first().click()` still chains; everything else
+ * on a locator is an action, and waits for the navigation to land first.
+ */
+const CHAIN = new Set([
+  'first', 'last', 'nth', 'locator', 'filter', 'and', 'or', 'describe',
+  'getByRole', 'getByLabel', 'getByText', 'getByPlaceholder', 'getByTitle', 'getByTestId', 'getByAltText',
+]);
+const PLAIN = new Set(['toString', 'page', 'frameLocator', 'contentFrame']);
+
+function settledLocator(raw, locator) {
+  return new Proxy(locator, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop);
+      if (typeof value !== 'function' || PLAIN.has(prop)) return value;
+      if (CHAIN.has(prop)) return (...args) => settledLocator(raw, value.apply(target, args));
+      return async (...args) => {
+        await settled(raw);
+        return value.apply(target, args);
+      };
+    },
+  });
+}
+
 function inFront(raw) {
-  const front = (locator) => locator.locator('front=');
+  const front = (locator) => settledLocator(raw, locator.locator('front='));
   const one = (selector) => front(raw.locator(selector)).first();
   const over = {
     locator: (selector, options) => front(raw.locator(selector, options)),

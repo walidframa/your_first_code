@@ -2653,7 +2653,10 @@ export default function Checkout() {
         * that state into the shell to put two numbers in a bar would be paying
         * for the pixels with the wiring.
         */}
-      {headerSlot && createPortal(<CashBox refreshOn={salesMade} showProfit compact />, headerSlot)}
+      {/* And only while the register is the screen in front: kept alive behind
+          another tab (TabPanes), it would otherwise go on hanging its drawer in
+          the bar above every other screen. */}
+      {headerSlot && inFront && createPortal(<CashBox refreshOn={salesMade} showProfit compact />, headerSlot)}
 
       {editingPack && (
         <PackEditor
