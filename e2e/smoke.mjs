@@ -6,17 +6,137 @@
  * Assumes the API and client are already running (see `npm run e2e`).
  * Set E2E_SCREENSHOT_DIR to capture screenshots of each stage.
  */
-import { chromium } from 'playwright';
+import { chromium, selectors } from 'playwright';
 import { mkdirSync } from 'node:fs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:5173';
 const SHOT_DIR = process.env.E2E_SCREENSHOT_DIR || '';
 if (SHOT_DIR) mkdirSync(SHOT_DIR, { recursive: true });
 
+/*
+ * Only the screen in front.
+ *
+ * Every open tab keeps its screen mounted now (see the client's
+ * components/TabPanes.jsx): the register is still in the document while the
+ * inventory is on show, invisible and inert, with its discount box and its
+ * cart and its search field all still there. A selector written for one
+ * screen — `input[type=number]`, `tbody tr`, `button:has-text("Save")` —
+ * can now match something behind the one being looked at, and Playwright
+ * takes the first match and then waits for ever for it to become visible.
+ *
+ * So the page this test drives looks the way a person does: at what is in
+ * front. A selector engine that keeps an element only if it is not inside a
+ * screen behind another tab, or a dialog hidden with that screen, is added
+ * to the end of every selector by the wrapper below; everything else about
+ * the page is passed through untouched. A dialog is the one thing in front
+ * of whatever screen opened it, and a test that reaches for one still finds
+ * it, because it is outside the panes altogether.
+ */
+await selectors.register('front', () => ({
+  queryAll(root) {
+    if (!root || root.nodeType !== 1) return [];
+    return root.closest('[data-tab-active="false"], [hidden]') ? [] : [root];
+  },
+}));
+
+/**
+ * Has the last navigation landed?
+ *
+ * The address bar changes the moment a link is clicked; the screen it names
+ * comes to the front a beat later, when React commits the transition. A
+ * selector resolved in that beat finds the *old* screen's button — and, that
+ * screen being kept alive, the button stays attached, so Playwright waits on
+ * it for ever instead of looking again. (Unmounted, it would have been
+ * detached, and looked up afresh.) So every action first waits until the
+ * screen in front is the one the address names.
+ */
+async function settled(raw) {
+  await raw
+    .waitForFunction(
+      () => {
+        const front = document.querySelector('[data-tab-pane][data-tab-active="true"]');
+        return !front || front.getAttribute('data-tab-pane') === location.pathname;
+      },
+      null,
+      { timeout: 15000 },
+    )
+    .catch(() => {});
+}
+
+/*
+ * Locator methods that return another locator, kept synchronous so that
+ * `page.locator(a).locator(b).first().click()` still chains; everything else
+ * on a locator is an action, and waits for the navigation to land first.
+ */
+const CHAIN = new Set([
+  'first', 'last', 'nth', 'locator', 'filter', 'and', 'or', 'describe',
+  'getByRole', 'getByLabel', 'getByText', 'getByPlaceholder', 'getByTitle', 'getByTestId', 'getByAltText',
+]);
+const PLAIN = new Set(['toString', 'page', 'frameLocator', 'contentFrame']);
+
+function settledLocator(raw, locator) {
+  return new Proxy(locator, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop);
+      if (typeof value !== 'function' || PLAIN.has(prop)) return value;
+      if (CHAIN.has(prop)) return (...args) => settledLocator(raw, value.apply(target, args));
+      return async (...args) => {
+        await settled(raw);
+        return value.apply(target, args);
+      };
+    },
+  });
+}
+
+function inFront(raw) {
+  const front = (locator) => settledLocator(raw, locator.locator('front='));
+  const one = (selector) => front(raw.locator(selector)).first();
+  const over = {
+    locator: (selector, options) => front(raw.locator(selector, options)),
+    getByRole: (...args) => front(raw.getByRole(...args)),
+    getByLabel: (...args) => front(raw.getByLabel(...args)),
+    getByText: (...args) => front(raw.getByText(...args)),
+    getByPlaceholder: (...args) => front(raw.getByPlaceholder(...args)),
+    getByTitle: (...args) => front(raw.getByTitle(...args)),
+    getByTestId: (...args) => front(raw.getByTestId(...args)),
+    click: (selector, options) => one(selector).click(options),
+    dblclick: (selector, options) => one(selector).dblclick(options),
+    fill: (selector, value, options) => one(selector).fill(value, options),
+    press: (selector, key, options) => one(selector).press(key, options),
+    check: (selector, options) => one(selector).check(options),
+    uncheck: (selector, options) => one(selector).uncheck(options),
+    hover: (selector, options) => one(selector).hover(options),
+    focus: (selector, options) => one(selector).focus(options),
+    selectOption: (selector, values, options) => one(selector).selectOption(values, options),
+    setInputFiles: (selector, files, options) => one(selector).setInputFiles(files, options),
+    inputValue: (selector, options) => one(selector).inputValue(options),
+    innerText: (selector, options) => one(selector).innerText(options),
+    textContent: (selector, options) => one(selector).textContent(options),
+    getAttribute: (selector, name, options) => one(selector).getAttribute(name, options),
+    isVisible: (selector, options) => one(selector).isVisible(options),
+    isChecked: (selector, options) => one(selector).isChecked(options),
+    /** A look behind the front, for the step that checks what is kept there. */
+    behind: (selector, options) => raw.locator(selector, options),
+    async waitForSelector(selector, options = {}) {
+      const state = options.state || 'visible';
+      const target = one(selector);
+      await target.waitFor({ state, timeout: options.timeout });
+      return state === 'visible' || state === 'attached' ? target.elementHandle({ timeout: options.timeout }) : null;
+    },
+  };
+  return new Proxy(raw, {
+    get(target, prop) {
+      if (prop in over) return over[prop];
+      const value = Reflect.get(target, prop);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
 const browser = await chromium.launch({
   executablePath: process.env.E2E_CHROMIUM_PATH || undefined,
 });
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const page = inFront(await browser.newPage({ viewport: { width: 1440, height: 900 } }));
 
 // The unknown-barcode check deliberately provokes a 404 from the lookup
 // endpoint, so failed responses are tracked by URL rather than trusting the
@@ -278,6 +398,16 @@ async function confirmDialog(title, action) {
 async function goTo(title) {
   const link = `a[title="${title}"]:visible`;
   /*
+   * Afresh. Every tab keeps its screen now, so going somewhere you have
+   * already been finds the search you typed and the filter you ticked still
+   * in place — which is the point of the app, and the undoing of a test
+   * written step by step on the assumption that each screen starts clean.
+   * So this helper closes the destination's tab first, if it is open and not
+   * the one in front, and the screen mounts anew as it always did. The
+   * keeping itself is checked by the steps that switch tabs on the strip.
+   */
+  await closeTab(title);
+  /*
    * The rail is an accordion: the group holding a screen may be folded, and
    * arriving somewhere opens that screen's group and folds the one you were
    * just looking at. So a link counted a moment ago can be gone by the time it
@@ -295,7 +425,26 @@ async function goTo(title) {
     }
   }
   await openMenu();
+  // The register has no strip; the menu page does, so the closing happens here.
+  await closeTab(title);
   await page.locator(link).first().click({ timeout: 15000 });
+}
+
+/** Close the tab called `title` if it is open behind the one in front. */
+async function closeTab(title) {
+  const strip = page.locator('nav[aria-label="Open pages"]');
+  if (!(await strip.count())) return;
+  const current = await strip
+    .locator('button[aria-current="page"]')
+    .first()
+    .innerText({ timeout: 2000 })
+    .catch(() => '');
+  if (current.trim() === title) return;
+  const closer = strip.locator(`button[aria-label="Close ${title}"]`);
+  if (!(await closer.count())) return;
+  await strip.locator('button', { hasText: title }).first().hover().catch(() => {});
+  await closer.first().click({ timeout: 5000 });
+  await page.waitForTimeout(150);
 }
 
 
@@ -808,6 +957,68 @@ try {
     await page.click('button[aria-label^="History for"] >> nth=0');
     await page.waitForSelector('text=Stock history', { timeout: 15000 });
     await page.keyboard.press('Escape');
+  });
+
+  /*
+   * Counting the shelf. Somebody walks it writing down what is there, and the
+   * records are put right in one go at the end — by the difference found, not
+   * to the figure written down, so a sale rung up during the count stands.
+   */
+  let stockCount;
+  await step('a stock count is started for one shelf', async () => {
+    await page.locator('[data-go-stock-count]').click();
+    await page.waitForURL(/\/admin\/stock-counts$/, { timeout: 15000 });
+    await page.locator('[data-start-count]').click();
+    const dialog = page.locator('[role=dialog]', { hasText: 'Start a count' });
+    await dialog.waitFor({ timeout: 15000 });
+    await dialog.getByLabel('Name (optional)').fill('Bakery shelf');
+    await dialog.locator('select').selectOption({ label: 'Bakery' });
+    await page.waitForFunction(() => {
+      const size = document.querySelector('[data-count-scope-size]')?.getAttribute('data-count-scope-size');
+      return size && size !== '0';
+    });
+    await dialog.getByRole('button', { name: 'Start counting' }).click();
+    await page.waitForURL(/\/admin\/stock-counts\/\d+$/, { timeout: 15000 });
+    await page.waitForSelector('[data-stock-count]', { timeout: 15000 });
+    stockCount = await page.getAttribute('[data-stock-count]', 'data-stock-count');
+    if (!/^SC-\d{4}$/.test(stockCount)) throw new Error(`no reference: ${stockCount}`);
+  });
+
+  await step('a figure typed on a row is kept with its difference', async () => {
+    const row = page.locator('tr[data-count-row]', { hasText: 'Croissant' });
+    const onRecord = Number((await row.locator('td').nth(1).innerText()).trim().split(/\s/)[0]);
+    const box = row.locator('input[data-count-input]');
+    await box.fill(String(onRecord - 1));
+    await box.press('Enter');
+    await row.locator('text=-1').waitFor({ timeout: 10000 });
+    // Enter moved on to the next row's box.
+    const focused = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') || '');
+    if (!focused.startsWith('Counted ')) throw new Error(`focus went to "${focused}"`);
+    await page.locator('[data-count-summary] >> text=1 products that disagree').waitFor({ timeout: 10000 }).catch(() => {});
+  });
+
+  await step('a scan counts one more', async () => {
+    const row = page.locator('tr[data-count-row]', { hasText: 'Bagel' });
+    await page.locator('[data-count-scan]').fill('BAK-002');
+    await page.locator('[data-count-scan]').press('Enter');
+    await page.waitForSelector('text=Bagel: 1', { timeout: 10000 });
+    if ((await row.locator('input[data-count-input]').inputValue()) !== '1') throw new Error('the scan did not count');
+  });
+  await shot('stock-count');
+
+  await step('applying the count corrects the shelf and logs it in the count’s name', async () => {
+    await page.locator('[data-apply-count]').click();
+    await confirmDialog(`Apply ${stockCount}?`, 'Apply the count');
+    await page.waitForSelector(`text=${stockCount} applied`, { timeout: 15000 });
+    await page.waitForSelector('[data-stock-count] >> text=Applied', { timeout: 15000 });
+
+    await goTo('Inventory');
+    await page.waitForSelector('text=Units on hand', { timeout: 15000 });
+    await page.fill('input[placeholder^="Search by name"]', 'croissant');
+    await page.click('button[aria-label="History for Croissant"]');
+    await page.waitForSelector(`[role=dialog] >> text=Stock count ${stockCount}`, { timeout: 15000 });
+    await page.keyboard.press('Escape');
+    await page.fill('input[placeholder^="Search by name"]', '');
   });
 
   await step('a product can be set to track each handset by IMEI', async () => {
@@ -4379,6 +4590,30 @@ try {
    * back to the register every time, which turns "tidy this up" into "and lose
    * what I was doing".
    */
+  /*
+   * A tab is a live screen, not a bookmark. What was typed on it is still
+   * there when it is next in front, and the screen behind another tab is
+   * off the page — invisible, inert — rather than gone.
+   */
+  await step('a screen keeps what was typed on it behind another tab', async () => {
+    await goTo('Inventory');
+    await page.waitForSelector('input[placeholder^="Search by name"]', { timeout: 20000 });
+    await page.fill('input[placeholder^="Search by name"]', 'croissant');
+    await goTo('Products');
+    await page.waitForSelector('[data-tab-pane="/admin/products"][data-tab-active="true"]', { timeout: 15000 });
+    // Looked for behind the front on purpose: the wrapper hides it from every other step.
+    const behind = page.behind('[data-tab-pane="/admin/inventory"]');
+    if ((await behind.count()) !== 1) throw new Error('the inventory screen was taken down');
+    if ((await behind.getAttribute('inert')) === null) throw new Error('the screen behind is not inert');
+    if (await behind.isVisible()) throw new Error('the screen behind is showing');
+
+    await page.locator('nav[aria-label="Open pages"] >> text=Inventory').first().click();
+    await page.waitForSelector('[data-tab-pane="/admin/inventory"][data-tab-active="true"]', { timeout: 15000 });
+    const kept = await page.inputValue('[data-tab-pane="/admin/inventory"] input[placeholder^="Search by name"]');
+    if (kept !== 'croissant') throw new Error(`the search was lost: "${kept}"`);
+    await page.fill('[data-tab-pane="/admin/inventory"] input[placeholder^="Search by name"]', '');
+  });
+
   await step('putting the tabs away leaves you on the page you were on', async () => {
     await goTo('Products');
     await goTo('Sales');

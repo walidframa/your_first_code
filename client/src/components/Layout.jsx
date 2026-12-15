@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router';
+import { NavLink, useLocation } from 'react-router';
 import TabBar from './TabBar';
+import TabPanes from './TabPanes';
 import PhoneTabs from './PhoneTabs';
 import TableCards from './TableCards';
 import { TabsProvider } from '../context/TabsContext';
@@ -576,11 +577,10 @@ export default function Layout() {
           </div>
         )}
         {/*
-         * Keyed on the path so the arrival plays again on each navigation —
-         * without the key React reuses the node and the animation runs once,
-         * on the first screen of the session, and never after.
+         * The screens of the open tabs, every one of them mounted and the
+         * current one showing — see TabPanes.
          *
-         * And keyed on the branch, which is a correctness fix rather than an
+         * Keyed on the branch, which is a correctness fix rather than an
          * animation one. Switching branches changed the header every request
          * carries and nothing else: the server dutifully answered for the new
          * shop, but no screen asked it anything, so the page went on showing
@@ -595,9 +595,7 @@ export default function Layout() {
          * correct by construction, and means a screen added next year cannot
          * reintroduce this by forgetting branches exist.
          */}
-        <div key={`${branchId ?? 'one'}${viewingAll ? ':all' : ''}:${pathname}`} className="animate-page-in min-h-0 flex-1 overflow-hidden">
-          <Outlet />
-        </div>
+        <TabPanes branchKey={`${branchId ?? 'one'}${viewingAll ? ':all' : ''}`} />
 
         {/*
          * The room the tab bar takes, given back to the page.

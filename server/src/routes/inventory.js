@@ -4,6 +4,15 @@ import { requireAuth, requirePermission } from '../middleware/auth.js';
 import { branchParams, branchScope } from '../lib/branchScope.js';
 import { moveStock, stockAt, stockMap, stockByBranchMap } from '../lib/stock.js';
 import { repairStock, restoreImportRun, stockCheck } from '../lib/stockAudit.js';
+import {
+  applyCount,
+  cancelCount,
+  countDetail,
+  listCounts,
+  recordLine,
+  scopeSize,
+  startCount,
+} from '../lib/stockCounts.js';
 
 const router = Router();
 
@@ -206,6 +215,79 @@ router.post('/adjust', requireAuth, requirePermission('inventory'), (req, res) =
 
     const product = db.prepare('SELECT * FROM products WHERE id = ?').get(productId);
     res.json({ product, resultingStock: result });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+/*
+ * Stock counts — see lib/stockCounts.js.
+ *
+ * A count belongs to the branch it was started at. The list follows the stock
+ * picker (one branch, or the whole company for whoever may see it); starting
+ * one is always "here", because a shelf is a physical thing in one shop.
+ */
+router.get('/counts', requireAuth, requirePermission('inventory'), (req, res) => {
+  const status = req.query.status ? String(req.query.status) : null;
+  res.json({ counts: listCounts({ branchId: branchScope(req), status }) });
+});
+
+/** How many products a scope would cover — shown on the start dialog before anything is created. */
+router.get('/counts/scope', requireAuth, requirePermission('inventory'), (req, res) => {
+  const categoryId = req.query.categoryId ? Number(req.query.categoryId) : null;
+  res.json({ products: scopeSize({ categoryId, query: req.query.query ?? null }) });
+});
+
+router.post('/counts', requireAuth, requirePermission('inventory'), (req, res) => {
+  const { name, categoryId, query } = req.body || {};
+  try {
+    const count = startCount({
+      branchId: req.branchId,
+      userId: req.user.id,
+      name,
+      categoryId: categoryId ? Number(categoryId) : null,
+      query,
+    });
+    res.status(201).json({ count });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.get('/counts/:id', requireAuth, requirePermission('inventory'), (req, res) => {
+  const detail = countDetail(Number(req.params.id));
+  if (!detail) return res.status(404).json({ error: 'That count is not on record' });
+  res.json(detail);
+});
+
+/** Write down one product's count. `counted` null takes the line away again. */
+router.put('/counts/:id/lines', requireAuth, requirePermission('inventory'), (req, res) => {
+  const { productId, counted, imeis, note } = req.body || {};
+  if (!productId) return res.status(400).json({ error: 'productId is required' });
+  try {
+    const item = recordLine(
+      Number(req.params.id),
+      { productId: Number(productId), counted: counted === undefined ? null : counted, imeis, note },
+      req.user.id,
+    );
+    res.json({ item });
+  } catch (err) {
+    const code = /not on record|not in this count/.test(err.message) ? 404 : 400;
+    res.status(code).json({ error: err.message });
+  }
+});
+
+router.post('/counts/:id/apply', requireAuth, requirePermission('inventory'), (req, res) => {
+  try {
+    res.json(applyCount(Number(req.params.id), req.user.id, { note: req.body?.note }));
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.post('/counts/:id/cancel', requireAuth, requirePermission('inventory'), (req, res) => {
+  try {
+    res.json({ count: cancelCount(Number(req.params.id), req.user.id) });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }

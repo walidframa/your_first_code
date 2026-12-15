@@ -2,7 +2,7 @@ import { Printer } from 'lucide-react';
 import { Button } from './ui';
 import { useCompany } from './Letterhead';
 import { lbp, useSettings } from '../context/SettingsContext';
-import { ROLL, usePageSize } from '../lib/pageSize';
+import { ROLL, usePageSize, usePrintClass } from '../lib/pageSize';
 import { when } from '../lib/when';
 
 const STATUS_LABEL = {
@@ -39,6 +39,7 @@ export default function RepairSlip({ detail }) {
    * neither.
    */
   usePageSize(ROLL);
+  const printClass = usePrintClass('print-slip');
   const noCharge = ticket.under_warranty === 1 && !ticket.charged;
   const amount =
     ticket.charged !== null && ticket.charged !== undefined && ticket.status === 'collected'
@@ -48,7 +49,7 @@ export default function RepairSlip({ detail }) {
         : ticket.quoted;
 
   return (
-    <div className="print-slip repair-slip mx-auto max-w-[300px] bg-white p-4 font-mono text-[13px] leading-snug text-black">
+    <div className={`${printClass} repair-slip mx-auto max-w-[300px] bg-white p-4 font-mono text-[13px] leading-snug text-black`}>
       <div className="text-center">
         <p className="text-[15px] font-bold uppercase">{company.name}</p>
         {company.address && <p className="text-[11px] whitespace-pre-line">{company.address}</p>}

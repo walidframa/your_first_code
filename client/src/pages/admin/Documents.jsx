@@ -64,7 +64,7 @@ function LineNumbers({ item }) {
 }
 import PartyQuickCreate from '../../components/PartyQuickCreate';
 import PartyCombobox from '../../components/PartyCombobox';
-import { A4, usePageSize } from '../../lib/pageSize';
+import { A4, usePageSize, usePrintClass } from '../../lib/pageSize';
 import {
   Badge,
   Button,
@@ -1856,6 +1856,7 @@ function DocumentDetail({ id, onClose, onChanged, onDeleted, onConverted }) {
   const { rate, toLbp } = useSettings();
   // A business paper goes on a sheet, whatever the till roll last printed.
   usePageSize(A4);
+  const printClass = usePrintClass('print-document');
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -2016,7 +2017,7 @@ function DocumentDetail({ id, onClose, onChanged, onDeleted, onConverted }) {
       subtitle={`${doc.party_name || '—'} · ${doc.issue_date}`}
       size="lg"
     >
-      <div className="print-document">
+      <div className={printClass}>
       {/*
         * The shop's own details at the top, because this is the copy that goes
         * to the customer — an invoice with no name, address or tax number on it

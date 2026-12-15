@@ -5,7 +5,7 @@ import { useT } from '../context/LanguageContext';
 import Letterhead, { ReceiptFooter } from './Letterhead';
 import WhatsAppButton from './WhatsAppButton';
 import { lbp } from '../context/SettingsContext';
-import { A4, ROLL, usePageSize } from '../lib/pageSize';
+import { A4, ROLL, usePageSize, usePrintClass } from '../lib/pageSize';
 import { when } from '../lib/when';
 
 /**
@@ -71,6 +71,7 @@ export default function Receipt({ receipt, onClose, reprint = false }) {
    * only one there is.
    */
   usePageSize(paper === 'a4' ? A4 : ROLL);
+  const printClass = usePrintClass('print-receipt');
   // Use the rate stored on the order, not the current one — a receipt must
   // still reconcile after the rate moves.
   const rate = order.exchange_rate || 0;
@@ -106,7 +107,7 @@ export default function Receipt({ receipt, onClose, reprint = false }) {
 
   return (
     <Modal open onClose={onClose} size={paper === 'a4' ? 'lg' : 'sm'} className="print:shadow-none print:ring-0">
-      <div className={cx('print-receipt', paper === 'a4' ? 'mode-a4' : 'mode-roll')}>
+      <div className={cx(printClass, paper === 'a4' ? 'mode-a4' : 'mode-roll')}>
         <Body
           order={order}
           items={items}

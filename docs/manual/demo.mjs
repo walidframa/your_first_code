@@ -180,6 +180,28 @@ if (!db.prepare(`SELECT 1 FROM users WHERE username = 'sara'`).get()) {
   }
 }
 
+/*
+ * A count half done, so the stock count page photographs as a shelf being
+ * walked rather than as an empty list. Through the library, like everything
+ * else: the figures on the lines are what the screen would have written.
+ */
+if (!db.prepare(`SELECT 1 FROM stock_counts`).get()) {
+  const { startCount, recordLine } = await import('../../server/src/lib/stockCounts.js');
+  const owner = db.prepare(`SELECT id FROM users WHERE username = 'admin'`).get();
+  const count = startCount({
+    branchId: null,
+    userId: owner?.id ?? null,
+    name: 'Charger wall',
+    categoryId: categoryId.Chargers ?? null,
+  });
+  const skuId = (sku) => db.prepare('SELECT id FROM products WHERE sku = ?').get(sku)?.id;
+  const anker = skuId('CH-ANK20');
+  const apple = skuId('CH-APL20');
+  if (anker) recordLine(count.id, { productId: anker, counted: 28, note: 'Two boxes open and empty' }, owner?.id ?? null);
+  if (apple) recordLine(count.id, { productId: apple, counted: 16 }, owner?.id ?? null);
+  say(`a stock count under way, ${count.reference}`);
+}
+
 // The demo admin must not be stopped by the change-your-password screen on the
 // way to every screenshot. This copy is thrown away when the build finishes.
 db.prepare(`UPDATE users SET must_change_password = 0`).run();

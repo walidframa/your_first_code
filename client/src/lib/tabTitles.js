@@ -42,6 +42,14 @@ export function titleFor(path) {
     return list ? `New ${list.replace(/s$/, '').toLowerCase()}` : 'New document';
   }
 
+  /*
+   * A count is named by its reference, which is its number padded to four —
+   * see the server's lib/stockCounts.js. "SC-0012" is what is printed on the
+   * sheet and what the shop calls it; "Stock count · 12" is not.
+   */
+  const counting = /^\/admin\/stock-counts\/(\d+)$/.exec(path);
+  if (counting) return `SC-${counting[1].padStart(4, '0')}`;
+
   // The nearest parent that is a known screen — `/admin/orders/48` is an order.
   const parent = [...TITLES.keys()]
     .filter((p) => p !== '/' && path.startsWith(`${p}/`))

@@ -1,4 +1,5 @@
 import { useLayoutEffect } from 'react';
+import { useTabActive } from '../context/TabPaneContext';
 
 /**
  * The one thing in the app that decides what size the paper is.
@@ -32,15 +33,39 @@ export function setPageSize(rule) {
 }
 
 /**
- * Claim the page size for as long as this is on screen.
+ * Claim the page size for as long as this is on screen — and in front.
  *
  * A layout effect rather than an ordinary one: the rule has to be in place
  * before anything can be painted or printed, and a browser print triggered in
  * the same tick as the dialog opening must not catch the old size.
+ *
+ * "On screen" is not enough since every open tab keeps its screen mounted
+ * (TabPanes): a label sheet left behind another tab is still there, and must
+ * not go on deciding what paper the receipt in front prints on. The claim is
+ * only held by the tab in front, and is made again when its tab comes back —
+ * React runs every cleanup of a commit before any setup, so on a switch the
+ * old tab lets go before the new one takes hold.
  */
 export function usePageSize(rule) {
+  const inFront = useTabActive();
   useLayoutEffect(() => {
+    if (!inFront) return undefined;
     setPageSize(rule);
     return () => setPageSize(ROLL);
-  }, [rule]);
+  }, [rule, inFront]);
+}
+
+/**
+ * The class the print stylesheet looks for, worn only by the screen in front.
+ *
+ * Everything that prints isolates itself with one of these — `print-document`,
+ * `print-receipt`, `print-slip`, `label-sheet` — and the stylesheet finds it
+ * with `body:has(…)`, then takes the rest of the page apart around it. An
+ * invoice left open behind another tab is still in the document, `:has()`
+ * finds it there, and the labels in front would print as a blank sheet. So
+ * the class is put on only while the tab is in front; behind another tab the
+ * paper is merely a box nobody can see.
+ */
+export function usePrintClass(name) {
+  return useTabActive() ? name : '';
 }

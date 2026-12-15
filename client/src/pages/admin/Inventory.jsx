@@ -1,8 +1,9 @@
 import { matchesSearch } from '../../lib/search';
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowDownRight, ArrowUpRight, History, Search, SlidersHorizontal ,
+import { ArrowDownRight, ArrowUpRight, ClipboardCheck, History, Search, SlidersHorizontal ,
   Smartphone,
 } from 'lucide-react';
+import { useNavigate } from 'react-router';
 import api from '../../api';
 import HandsetFinder, { looksLikeImei } from '../../components/HandsetFinder';
 import StockScope, { stockScopeParams } from '../../components/StockScope';
@@ -224,7 +225,10 @@ function HistoryModal({ product, onClose }) {
 }
 
 export default function Inventory() {
+  const navigate = useNavigate();
   const [data, setData] = useState(null);
+  /* A count under way at this branch, so the screen can say so and lead to it. */
+  const [openCounts, setOpenCounts] = useState([]);
   const [reasons, setReasons] = useState([]);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
@@ -236,12 +240,14 @@ export default function Inventory() {
   /* Where is this handset — the finder, and the IMEI it was opened with. */
   const [finding, setFinding] = useState(null);
   const load = useCallback(async () => {
-    const [invRes, reasonsRes] = await Promise.all([
+    const [invRes, reasonsRes, countsRes] = await Promise.all([
       api.get('/inventory', { params: stockScopeParams(stockScope) }),
       api.get('/inventory/reasons'),
+      api.get('/inventory/counts', { params: { status: 'open', ...stockScopeParams(stockScope) } }),
     ]);
     setData(invRes.data);
     setReasons(reasonsRes.data.reasons);
+    setOpenCounts(countsRes.data.counts || []);
   }, [stockScope]);
 
   useEffect(() => {
@@ -295,13 +301,38 @@ export default function Inventory() {
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title="Inventory" subtitle="Stock levels, adjustments and movement history" />
+      <PageHeader
+        title="Inventory"
+        subtitle="Stock levels, adjustments and movement history"
+        actions={
+          <Button variant="secondary" size="sm" onClick={() => navigate('/admin/stock-counts')} data-go-stock-count>
+            <ClipboardCheck size={14} /> Stock count
+          </Button>
+        }
+      />
 
       <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
         {!data ? (
           <Skeleton className="h-64" />
         ) : (
           <>
+            {openCounts.length > 0 && (
+              <div
+                className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200"
+                data-open-count-banner
+              >
+                <p>
+                  <span className="font-medium">{openCounts[0].reference}</span>
+                  {openCounts[0].name ? ` · ${openCounts[0].name}` : ''} is being counted
+                  {openCounts[0].products ? ` — ${openCounts[0].counted} of ${openCounts[0].products} done` : ''}
+                  {openCounts.length > 1 ? `, and ${openCounts.length - 1} more` : ''}. Stock set here is
+                  corrected straight away; the count is applied as a whole when it is finished.
+                </p>
+                <Button size="sm" variant="secondary" onClick={() => navigate(`/admin/stock-counts/${openCounts[0].id}`)}>
+                  Continue counting
+                </Button>
+              </div>
+            )}
             <div className="mb-4 grid grid-cols-2 gap-4 sm:grid-cols-4" data-inventory-totals={narrowed ? 'matching' : 'all'}>
               <Card className="px-4 py-3.5">
                 <p className="text-xs text-slate-500">{narrowed ? 'Matching' : 'SKUs tracked'}</p>

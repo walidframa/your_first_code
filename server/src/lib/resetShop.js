@@ -66,6 +66,8 @@ export const TRADING_TABLES = [
   'employee_salaries',
   'expenses',
   'stock_adjustments',
+  'stock_count_lines',
+  'stock_counts',
   'stock_transfers',
   'stock_transfer_items',
   'branch_stock',

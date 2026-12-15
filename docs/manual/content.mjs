@@ -145,6 +145,23 @@ export const MANUAL = {
       },
     },
     {
+      id: 'stockcount',
+      heading: { en: 'Counting the shelf', ar: 'عدّ المخزون' },
+      shot: 'stock-count',
+      body: {
+        en: [
+          'Every so often the shelf and the screen drift apart, and the way to find out by how much is to count. Stock count lets you do that properly: start a count for a shelf, a category or the whole shop, and it lists every product in it. Scan a barcode and that product is counted one more; or type the figure straight into the row, and Enter moves you to the next. Phones are counted by scanning their IMEIs, so the count can name the handset that is missing rather than just saying “one short”.',
+          'Nothing changes while you count. Each line keeps the figure the records showed at the moment it was counted, so a sale rung up halfway through does not get undone by the count. When you are done, Apply puts every difference through in one go, each one logged as a count correction in your name; a product you never reached is left exactly as it was. Handsets are reported, not adjusted — a phone that is not where the records say is a question for the owner, not a number to overwrite.',
+          'A finished count stays on the list as the record of what it found: who counted what, what was over, what was short and what it was worth at cost. It prints and exports like any other list, for whoever needs to see it.',
+        ],
+        ar: [
+          'بين الحين والآخر يبتعد الرف عن الشاشة، والطريقة لمعرفة مقدار الفرق هي العدّ. يتيح لك «عدّ المخزون» القيام بذلك كما يجب: ابدأ عدّاً لرفّ أو فئة أو المحل كله، فيُدرج كل منتج فيه. امسح باركوداً فيُحسب ذلك المنتج واحداً إضافياً؛ أو اكتب العدد مباشرة في السطر، ويُنقلك Enter إلى التالي. تُعَدّ الهواتف بمسح أرقام IMEI، فيستطيع العدّ تسمية الجهاز المفقود بدل أن يقول «ناقص واحد» فحسب.',
+          'لا يتغيّر شيء أثناء العدّ. يحتفظ كل سطر بالرقم الذي أظهرته السجلات لحظة عدّه، فلا يُلغي العدُّ بيعاً سُجِّل في منتصفه. وعند الانتهاء، يُمرِّر «تطبيق» كل الفروق دفعة واحدة، كلٌّ منها مسجَّل كتصحيح عدّ باسمك؛ والمنتج الذي لم تصل إليه يبقى كما كان تماماً. أما الأجهزة فتُبلَّغ ولا تُعدَّل — فالهاتف غير الموجود حيث تقول السجلات سؤالٌ لصاحب المحل، لا رقمٌ يُستبدل.',
+          'يبقى العدّ المنتهي في القائمة سجلاً لما وجده: من عدّ ماذا، وما الزائد، وما الناقص، وكم كانت قيمته بالكلفة. ويُطبع ويُصدَّر كأي قائمة أخرى، لمن يحتاج إلى الاطلاع عليه.',
+        ],
+      },
+    },
+    {
       id: 'customers',
       heading: { en: 'Customers and credit', ar: 'الزبائن والذمم' },
       shot: 'customers',

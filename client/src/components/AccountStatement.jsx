@@ -3,7 +3,7 @@ import { FileDown, Printer } from 'lucide-react';
 import api from '../api';
 import { useLive } from '../lib/live';
 import Letterhead from './Letterhead';
-import { A4, usePageSize } from '../lib/pageSize';
+import { A4, usePageSize, usePrintClass } from '../lib/pageSize';
 import { Button, Input, Modal, ModalActions, Skeleton, cx, money, useToast } from './ui';
 import { apiBase, isNative } from '../lib/server';
 import { onDate, when } from '../lib/when';
@@ -44,6 +44,7 @@ export default function AccountStatement({ partyType, partyId, path, name, onClo
   // A4, and only while this is open — see lib/pageSize.js, which is the one
   // thing in the app allowed to decide what size the paper is.
   usePageSize(A4);
+  const printClass = usePrintClass('print-document');
 
   const base = path || `/${partyType}s/${partyId}`;
   const toast = useToast();
@@ -165,7 +166,7 @@ export default function AccountStatement({ partyType, partyId, path, name, onClo
            * run past the bottom of a page, whose header has to repeat and whose
            * rows must not be cut in half at the fold.
            */
-          <div className="print-document bg-white text-slate-900">
+          <div className={cx(printClass, 'bg-white text-slate-900')}>
             <Letterhead variant="sheet" className="mb-4 border-b border-slate-200 pb-4" />
 
             <div className="mb-4 flex items-start justify-between gap-6">

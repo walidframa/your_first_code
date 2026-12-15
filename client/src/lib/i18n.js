@@ -76,6 +76,7 @@ const AR = {
   Stock: 'المخزون',
   Products: 'المنتجات',
   Inventory: 'الجرد',
+  'Stock count': 'عدّ المخزون',
   'Move stock': 'نقل البضاعة',
   'SIM cards': 'الشرائح',
   Cards: 'البطاقات',

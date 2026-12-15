@@ -56,6 +56,7 @@ export const SHOTS = [
   { id: 'dashboard', route: '/admin', wait: 'main', title: 'The dashboard' },
   { id: 'products', route: '/admin/products', wait: 'main', title: 'The catalogue' },
   { id: 'inventory', route: '/admin/inventory', wait: 'main', title: 'Stock on hand' },
+  { id: 'stock-count', route: '/admin/stock-counts', wait: 'main', title: 'Counting the shelf' },
   { id: 'orders', route: '/admin/orders', wait: 'main', title: 'Every sale' },
   { id: 'customers', route: '/admin/customers', wait: 'main', title: 'Customers and what they owe' },
   { id: 'suppliers', route: '/admin/suppliers', wait: 'main', title: 'Suppliers' },
