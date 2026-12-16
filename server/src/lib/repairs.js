@@ -156,11 +156,20 @@ export function ticketWithDetail(id) {
 
   const partsTotal = parts.reduce((sum, p) => sum + p.price * p.quantity, 0);
   const { exchange_rate: rate } = getSettings();
+  /* How each piece of the money came — see repair_payments. */
+  const payments = db
+    .prepare(
+      `SELECT rp.*, u.name AS user_name FROM repair_payments rp
+       LEFT JOIN users u ON u.id = rp.user_id
+       WHERE rp.ticket_id = ? ORDER BY rp.id`,
+    )
+    .all(id);
 
   return {
     ticket,
     parts,
     events,
+    payments,
     partsTotal: Math.round(partsTotal * 100) / 100,
     // What is still to pay, so the counter is not doing the subtraction in its
     // head on a job that was half-paid at intake.
@@ -516,15 +525,115 @@ export function putOnAccount(ticketId, { amountUsd, charged = null, note = null 
 }
 
 /**
+ * How the money on a repair may come.
+ *
+ * Cash across the counter, a card, or a Whish transfer — the three ways the
+ * register takes money, and until now the bench took only the first. Asked
+ * for from the shop: "customer could pay by card or Whish Money".
+ *
+ * Whish is `card` to the drawer, with its name on it, exactly as at the
+ * register (see lib/tenders.js): the shop is not holding the notes, so
+ * nothing goes through the cashbox, and the name is kept so the Whish
+ * balance can be reconciled against what came in on it.
+ */
+export const REPAIR_TENDERS = ['cash', 'card', 'whish'];
+
+/**
+ * Read a payment list — `[{ currency, amount, method?, label? }]` — into
+ * what the routes need: the lines to write down, the totals for the ticket,
+ * and the cash part on its own, because the cash part is the only part the
+ * drawer sees. `method` defaults to cash, which is what every caller sent
+ * before there was a choice.
+ */
+export function readRepairTenders(payments) {
+  const lines = [];
+  for (const raw of payments || []) {
+    const currency = String(raw?.currency || 'USD').toUpperCase();
+    if (!['USD', 'LBP'].includes(currency)) throw new Error('A payment is in dollars or in pounds');
+    const amount =
+      currency === 'USD'
+        ? Math.round((Number(raw?.amount) || 0) * 100) / 100
+        : Math.round(Number(raw?.amount) || 0);
+    if (amount < 0) throw new Error('A payment cannot be less than nothing');
+    if (amount === 0) continue;
+
+    const asked = String(raw?.method || 'cash').trim().toLowerCase();
+    if (!REPAIR_TENDERS.includes(asked)) {
+      throw new Error(`A payment is one of: ${REPAIR_TENDERS.join(', ')}`);
+    }
+    const method = asked === 'whish' ? 'card' : asked;
+    const label =
+      method !== 'card' ? null : asked === 'whish' ? 'Whish' : String(raw?.label || '').trim() || null;
+
+    lines.push({
+      method,
+      label,
+      amountUsd: currency === 'USD' ? amount : 0,
+      amountLbp: currency === 'LBP' ? amount : 0,
+    });
+  }
+
+  const sum = (pick, field) => lines.filter(pick).reduce((s, l) => s + l[field], 0);
+  const all = () => true;
+  const cash = (l) => l.method === 'cash';
+  return {
+    lines,
+    paidUsd: Math.round(sum(all, 'amountUsd') * 100) / 100,
+    paidLbp: Math.round(sum(all, 'amountLbp')),
+    cashUsd: Math.round(sum(cash, 'amountUsd') * 100) / 100,
+    cashLbp: Math.round(sum(cash, 'amountLbp')),
+  };
+}
+
+/** The same shape, for a figure the route worked out itself and takes in cash. */
+export function cashTender(usd) {
+  const amount = Math.round((Number(usd) || 0) * 100) / 100;
+  return {
+    lines: amount > 0 ? [{ method: 'cash', label: null, amountUsd: amount, amountLbp: 0 }] : [],
+    paidUsd: amount,
+    paidLbp: 0,
+    cashUsd: amount,
+    cashLbp: 0,
+  };
+}
+
+/** Write each piece down against the ticket. */
+export function recordRepairPayments(ticketId, lines, userId = null) {
+  const insert = db.prepare(
+    `INSERT INTO repair_payments (ticket_id, method, label, amount_usd, amount_lbp, user_id)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  );
+  for (const l of lines || []) insert.run(ticketId, l.method, l.label, l.amountUsd, l.amountLbp, userId);
+}
+
+/** "$20.00 on Whish, $25.00 in cash" — what the history line says. */
+export function describePayments(lines) {
+  return (lines || [])
+    .map((l) => {
+      const amount = [
+        l.amountUsd > 0 && `$${Number(l.amountUsd).toFixed(2)}`,
+        l.amountLbp > 0 && `${Math.round(l.amountLbp).toLocaleString('en-US')} LL`,
+      ]
+        .filter(Boolean)
+        .join(' + ');
+      const how = l.method === 'cash' ? 'in cash' : l.label ? `on ${l.label}` : 'by card';
+      return `${amount} ${how}`;
+    })
+    .join(', ');
+}
+
+/**
  * Take money on a job without handing the phone back.
  *
  * Records what was paid and, if a figure was agreed at the same time, what the
  * job is being charged. The caller moves the drawer — this only writes down what
  * the ticket now says, so the two cannot be recorded in different transactions.
+ * `lines` is how the money came (see readRepairTenders); without it the
+ * payment is written down as totals only, which is what the older callers do.
  */
 export function takePayment(
   ticketId,
-  { charged = null, paidUsd = 0, paidLbp = 0, note = null, outsideCost = undefined },
+  { charged = null, paidUsd = 0, paidLbp = 0, note = null, outsideCost = undefined, lines = null },
   userId,
 ) {
   const ticket = db.prepare('SELECT * FROM repair_tickets WHERE id = ?').get(ticketId);
@@ -545,13 +654,17 @@ export function takePayment(
      WHERE id = ?`,
   ).run(usd, lbp, charged === null || charged === undefined ? null : Number(charged), ticketId);
 
+  if (lines) recordRepairPayments(ticketId, lines, userId);
+
   /*
    * Filed against the status the job is actually at, so the history reads as
    * one column of events rather than as a status that jumped and came back.
+   * The line says how the money came, so "paid" on Thursday can be told
+   * apart from "paid on Whish" when the app's balance is being checked.
    */
   db.prepare(
     'INSERT INTO repair_events (ticket_id, status, note, user_id) VALUES (?, ?, ?, ?)',
-  ).run(ticketId, 'payment', note || null, userId);
+  ).run(ticketId, 'payment', note || (lines?.length ? describePayments(lines) : null), userId);
 
   return ticketWithDetail(ticketId);
 }

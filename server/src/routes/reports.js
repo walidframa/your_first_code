@@ -4,6 +4,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.js';
 import { can } from '../lib/permissions.js';
 import { dayEndUtc, dayStartUtc, rangeShift, shopZone } from '../lib/shopTime.js';
 import { branchScope } from '../lib/branchScope.js';
+import { getSettings } from '../lib/settings.js';
 
 const router = Router();
 
@@ -221,7 +222,7 @@ router.get('/summary', requireAuth, requirePermission('reports'), (req, res) => 
    * transfer and a bank card are both "card" to the drawer; the shop
    * reconciling its Whish balance wants them apart.
    */
-  const paymentApps = db
+  const saleApps = db
     .prepare(
       `SELECT op.label,
               COALESCE(SUM(op.amount_usd + CASE WHEN COALESCE(o.exchange_rate, 0) > 0
@@ -234,6 +235,33 @@ router.get('/summary', requireAuth, requirePermission('reports'), (req, res) => 
         ORDER BY revenue DESC`,
     )
     .all(...joinedParams);
+  /*
+   * And the bench: a repair paid on Whish is in the same app balance as a
+   * sale paid on Whish, and the person reconciling it wants both. Pounds are
+   * read at today's rate — a repair payment carries no rate of its own.
+   */
+  const rateNow = Number(getSettings().exchange_rate) || 0;
+  const repairApps = db
+    .prepare(
+      `SELECT rp.label,
+              COALESCE(SUM(rp.amount_usd + CASE WHEN ? > 0 THEN rp.amount_lbp / ? ELSE 0 END), 0) AS revenue,
+              COUNT(DISTINCT rp.ticket_id) AS orders
+         FROM repair_payments rp
+         JOIN repair_tickets t ON t.id = rp.ticket_id
+        WHERE rp.method = 'card' AND rp.label IS NOT NULL AND rp.label != ''
+          ${from ? 'AND rp.created_at >= ?' : ''} ${to ? 'AND rp.created_at <= ?' : ''}
+          AND (? IS NULL OR t.branch_id = ?)
+        GROUP BY rp.label`,
+    )
+    .all(rateNow, rateNow, ...[from, to].filter(Boolean), branchId, branchId);
+  const byApp = new Map(saleApps.map((a) => [a.label, { ...a }]));
+  for (const a of repairApps) {
+    const row = byApp.get(a.label) || { label: a.label, revenue: 0, orders: 0 };
+    row.revenue = Math.round((row.revenue + a.revenue) * 100) / 100;
+    row.orders += a.orders;
+    byApp.set(a.label, row);
+  }
+  const paymentApps = [...byApp.values()].sort((a, b) => b.revenue - a.revenue);
 
   /*
    * When the shop is busy.

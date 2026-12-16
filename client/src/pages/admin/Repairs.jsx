@@ -40,6 +40,64 @@ const STATUS_LABEL = {
   cancelled: 'Cancelled',
 };
 
+/**
+ * How the money is coming: cash across the counter, a card, a Whish transfer,
+ * or onto the customer's account. The same three ways the register takes it —
+ * asked for from the shop, which until now could only take cash at the bench.
+ * The account is only offered on a ticket joined to one; a typed name has no
+ * account to put anything on.
+ */
+function TenderPills({ ticket, tender, onChange }) {
+  const choices = [
+    ['cash', 'Cash'],
+    ['card', 'Card'],
+    ['whish', 'Whish'],
+    ...(ticket.customer_id ? [['account', `On ${ticket.account_name || 'the'} account`]] : []),
+  ];
+  return (
+    <div className="mb-2 flex flex-wrap gap-1.5" data-repair-settle>
+      {choices.map(([value, label]) => (
+        <button
+          key={value}
+          type="button"
+          onClick={() => onChange(value)}
+          aria-pressed={tender === value}
+          className={cx(
+            'rounded-lg px-2.5 py-1 text-xs font-medium ring-1 transition',
+            tender === value
+              ? 'bg-brand-600 text-white ring-brand-600'
+              : 'bg-white text-slate-600 ring-slate-200 hover:bg-slate-50',
+          )}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** What a tender does to the cashbox, said under the box. */
+const TENDER_NOTE = {
+  cash: 'Cash goes into the open cashbox.',
+  card: 'Card money does not go through the cashbox.',
+  whish: 'Whish money does not go through the cashbox — check the transfer has arrived in the shop’s Whish app.',
+  account: 'Goes on their balance; nothing goes through the cashbox.',
+};
+
+/** "$20.00 on Whish, $25.00 by card" — how the non-cash money came. */
+function paidHow(payments, rate) {
+  const byApp = new Map();
+  for (const p of payments || []) {
+    if (p.method === 'cash') continue;
+    const key = p.label || 'card';
+    const usd = Number(p.amount_usd || 0) + (rate > 0 ? Number(p.amount_lbp || 0) / rate : 0);
+    byApp.set(key, (byApp.get(key) || 0) + usd);
+  }
+  return [...byApp.entries()]
+    .map(([key, usd]) => `${money(usd)} ${key === 'card' ? 'by card' : `on ${key}`}`)
+    .join(', ');
+}
+
 /* Not a status — a payment, filed in the same history column. */
 const EVENT_LABEL = {
   ...STATUS_LABEL,
@@ -367,11 +425,13 @@ function TicketModal({ id, onClose, onChanged }) {
   const [stillOwed, setStillOwed] = useState('');
   const [stillTouched, setStillTouched] = useState(false);
   /*
-   * Across the counter, or onto the customer's account. A regular whose
-   * phone is on the bench is the same regular who buys on account, and
-   * until now the bench could only take cash from them.
+   * Across the counter — in cash, by card or on Whish — or onto the
+   * customer's account. A regular whose phone is on the bench is the same
+   * regular who buys on account, and until now the bench could only take
+   * cash from them. See TenderPills.
    */
-  const [onAccount, setOnAccount] = useState(false);
+  const [tender, setTender] = useState('cash');
+  const onAccount = tender === 'account';
   /* What the hand-back is missing, said beside the box rather than refused silently. */
   const [missing, setMissing] = useState(null);
   /* The figures as worked out on the last render, for the handlers to send. */
@@ -471,9 +531,13 @@ function TicketModal({ id, onClose, onChanged }) {
         outsideCost: outsideCostValue,
         ...(onAccount
           ? { onAccount: true, amount }
-          : { payments: [{ currency: 'USD', amount }] }),
+          : { payments: [{ currency: 'USD', amount, method: tender }] }),
       });
-      toast(onAccount ? `${money(amount)} put on the account` : `${money(amount)} taken`);
+      toast(
+        onAccount
+          ? `${money(amount)} put on the account`
+          : `${money(amount)} taken${tender === 'whish' ? ' on Whish' : tender === 'card' ? ' by card' : ''}`,
+      );
       setPayNow('');
       await load();
       onChanged();
@@ -529,8 +593,10 @@ function TicketModal({ id, onClose, onChanged }) {
         // What it cost the shop, saved in the same breath as what it was
         // charged: this is the moment the profit on the job becomes real.
         outsideCost: outsideCostValue,
-        /* What was actually handed over now — nothing if nothing was. */
-        payments: takeNow > 0 ? [{ currency: 'USD', amount: takeNow }] : [],
+        /* What was actually handed over now — nothing if nothing was — and
+           how: the account pill puts the *rest* on the account, so money
+           typed beside it is cash across the counter, as it always was. */
+        payments: takeNow > 0 ? [{ currency: 'USD', amount: takeNow, method: onAccount ? 'cash' : tender }] : [],
         /* And the rest onto the customer's account, when that is the arrangement. */
         onAccount: onAccount && owedNow > 0,
       });
@@ -578,6 +644,8 @@ function TicketModal({ id, onClose, onChanged }) {
 
   const { ticket, parts, events, partsTotal, outstanding } = detail;
   const closed = ['collected', 'cancelled'].includes(ticket.status);
+  /* The card and Whish part of what was paid, named — the cash needs no name. */
+  const howPaid = paidHow(detail.payments, rate);
   const paid =
     Number(ticket.paid_usd || 0) > 0 ||
     Number(ticket.paid_lbp || 0) > 0 ||
@@ -765,34 +833,7 @@ function TicketModal({ id, onClose, onChanged }) {
                     * on pick-up, or partly, and what is left is written down
                     * here so that handing the phone back can say so.
                     */}
-                  {/*
-                    * Cash across the counter, or the customer's account — only
-                    * offered when the ticket is on one. A typed name has no
-                    * account to put anything on.
-                    */}
-                  {ticket.customer_id ? (
-                    <div className="mb-2 flex flex-wrap gap-1.5" data-repair-settle>
-                      {[
-                        [false, 'Cash now'],
-                        [true, `On ${ticket.account_name || 'the'} account`],
-                      ].map(([value, label]) => (
-                        <button
-                          key={String(value)}
-                          type="button"
-                          onClick={() => setOnAccount(value)}
-                          aria-pressed={onAccount === value}
-                          className={cx(
-                            'rounded-lg px-2.5 py-1 text-xs font-medium ring-1 transition',
-                            onAccount === value
-                              ? 'bg-brand-600 text-white ring-brand-600'
-                              : 'bg-white text-slate-600 ring-slate-200 hover:bg-slate-50',
-                          )}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
+                  <TenderPills ticket={ticket} tender={tender} onChange={setTender} />
                   <div className="flex gap-2">
                     <Input
                       label={onAccount ? 'Put on the account now' : 'Take money now'}
@@ -808,7 +849,11 @@ function TicketModal({ id, onClose, onChanged }) {
                       hint={
                         onAccount
                           ? 'Goes on their balance; the phone stays on the bench'
-                          : 'The phone stays on the bench'
+                          : tender === 'whish'
+                            ? 'On Whish — the phone stays on the bench'
+                            : tender === 'card'
+                              ? 'By card — the phone stays on the bench'
+                              : 'The phone stays on the bench'
                       }
                     />
                     <div className="flex items-start pt-6">
@@ -845,6 +890,7 @@ function TicketModal({ id, onClose, onChanged }) {
                     <p className="tnum mt-2 text-sm text-slate-600">
                       Paid so far {money(ticket.paid_usd)}
                       {ticket.paid_lbp > 0 ? ` + ${Number(ticket.paid_lbp).toLocaleString('en-US')} LL` : ''}
+                      {howPaid ? <span className="text-slate-500"> ({howPaid})</span> : null}
                       {Number(ticket.on_account_usd) > 0
                         ? ` + ${money(ticket.on_account_usd)} on the account`
                         : ''}
@@ -891,7 +937,9 @@ function TicketModal({ id, onClose, onChanged }) {
                   )}
                 </>
               )}
-              <p className="mt-1.5 text-xs text-slate-500">Cash goes into the open cashbox.</p>
+              <p className="mt-1.5 text-xs text-slate-500">
+                {ticket.under_warranty === 1 ? 'Nothing to take.' : TENDER_NOTE[tender]}
+              </p>
             </Card>
           )}
 
@@ -953,21 +1001,25 @@ function TicketModal({ id, onClose, onChanged }) {
                     </p>
                   </div>
                   {outstanding > 0 && ticket.under_warranty !== 1 && (
-                    <div className="mt-3 flex items-end gap-2 border-t border-slate-100 pt-3">
-                      <Input
-                        label="Take money now"
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={payNow}
-                        onChange={(e) => setPayNow(e.target.value)}
-                        hint={`${money(outstanding)} still to come from the customer`}
-                      />
-                      <div className="pb-6">
-                        <Button variant="secondary" onClick={takePayment} disabled={!(takeNow > 0)}>
-                          Take it
-                        </Button>
+                    <div className="mt-3 border-t border-slate-100 pt-3">
+                      <TenderPills ticket={ticket} tender={tender} onChange={setTender} />
+                      <div className="flex items-end gap-2">
+                        <Input
+                          label={onAccount ? 'Put on the account now' : 'Take money now'}
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={payNow}
+                          onChange={(e) => setPayNow(e.target.value)}
+                          hint={`${money(outstanding)} still to come from the customer`}
+                        />
+                        <div className="pb-6">
+                          <Button variant="secondary" onClick={takePayment} disabled={!(takeNow > 0)}>
+                            {onAccount ? 'On account' : 'Take it'}
+                          </Button>
+                        </div>
                       </div>
+                      <p className="mt-1 text-xs text-slate-500">{TENDER_NOTE[tender]}</p>
                     </div>
                   )}
             </Card>

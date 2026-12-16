@@ -549,6 +549,23 @@ body.native .activity-badge {
 }
 
 /*
+ * A screen kept alive behind another tab is drawn nowhere — all of it.
+ *
+ * The pane is `invisible`, and visibility inherits, so that was thought to be
+ * enough. It is not: anything inside that says `visibility: visible` for
+ * itself wins over what it inherited, and the open fold above says exactly
+ * that. So the register's Discount chip and its subtotal line, which live in
+ * the cart's fold, showed through the menu page on top of the tiles — the
+ * first bug report after the tabs started keeping their screens. Said here
+ * for every descendant, and said last, so nothing inside a hidden tab can
+ * opt itself back in.
+ */
+[data-tab-pane][data-tab-active='false'],
+[data-tab-pane][data-tab-active='false'] * {
+  visibility: hidden !important;
+}
+
+/*
  * Every one of them off when the machine has been asked for stillness.
  *
  * Not a nicety: motion sensitivity is real, and a till is not somewhere anybody

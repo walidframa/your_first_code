@@ -753,10 +753,27 @@ db.exec(`
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 
+  -- Each piece of money taken on a job, and how it came: in cash, by card,
+  -- or on Whish. The ticket's paid_usd / paid_lbp stay the running totals;
+  -- this is what says which of those dollars are in the drawer and which are
+  -- in the shop's Whish app. The same shape as order_payments: Whish is
+  -- 'card' with its name on it, as it is at the register.
+  CREATE TABLE IF NOT EXISTS repair_payments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ticket_id INTEGER NOT NULL REFERENCES repair_tickets(id),
+    method TEXT NOT NULL DEFAULT 'cash' CHECK (method IN ('cash', 'card')),
+    label TEXT,
+    amount_usd REAL NOT NULL DEFAULT 0,
+    amount_lbp REAL NOT NULL DEFAULT 0,
+    user_id INTEGER REFERENCES users(id),
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
   CREATE INDEX IF NOT EXISTS idx_repairs_status ON repair_tickets(status, created_at);
   CREATE INDEX IF NOT EXISTS idx_repairs_imei ON repair_tickets(imei);
   CREATE INDEX IF NOT EXISTS idx_repair_parts_ticket ON repair_parts(ticket_id);
   CREATE INDEX IF NOT EXISTS idx_repair_events_ticket ON repair_events(ticket_id);
+  CREATE INDEX IF NOT EXISTS idx_repair_payments_ticket ON repair_payments(ticket_id);
 `);
 
 /*

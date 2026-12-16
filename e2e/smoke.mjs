@@ -5452,9 +5452,21 @@ try {
     await page.waitForSelector('[role=dialog] >> text=Charging port', { timeout: 15000 });
   });
 
+  await step('part of the money comes in on Whish', async () => {
+    const ticket = page.locator('[role=dialog]').last();
+    await ticket.locator('[data-repair-settle] button', { hasText: 'Whish' }).click();
+    await page.waitForSelector('[role=dialog] >> text=Whish money does not go through the cashbox', { timeout: 10000 });
+    await ticket.getByRole('spinbutton', { name: 'Take money now' }).fill('20');
+    await ticket.getByRole('button', { name: 'Take it' }).click();
+    await page.waitForSelector('[role=dialog] >> text=Paid so far $20.00', { timeout: 15000 });
+    // Named, so the Whish balance can be checked against it.
+    await page.waitForSelector('[role=dialog] >> text=$20.00 on Whish', { timeout: 10000 });
+  });
+
   await step('the money is taken while the phone stays on the bench', async () => {
     const ticket = page.locator('[role=dialog]').last();
-    await ticket.getByRole('spinbutton', { name: 'Take money now' }).fill('45');
+    await ticket.locator('[data-repair-settle] button', { hasText: 'Cash' }).click();
+    await ticket.getByRole('spinbutton', { name: 'Take money now' }).fill('25');
     await ticket.getByRole('button', { name: 'Take it' }).click();
 
     await page.waitForSelector('[role=dialog] >> text=Paid so far $45.00', { timeout: 15000 });
