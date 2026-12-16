@@ -57,6 +57,7 @@ export const TRADING_TABLES = [
   'document_items',
   'repair_tickets',
   'repair_events',
+  'repair_payments',
   'repair_parts',
   'trade_ins',
   'trade_in_ids',
