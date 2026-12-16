@@ -301,6 +301,32 @@ export default function CashReport({ sessionId, onClose }) {
           <p className="mt-2 text-xs text-slate-400">
             Every sale made while this till was open, however it was paid.
           </p>
+
+          {/* By card and app — sales and repairs together, none of it in the drawer. */}
+          {report.byApp?.length > 0 && (
+            <div className="mt-3 border-t border-slate-100 pt-2" data-cash-apps>
+              <p className="mb-1 text-[11px] tracking-wide text-slate-500 uppercase">Not in the drawer</p>
+              <table className="w-full text-sm">
+                <tbody className="divide-y divide-rule">
+                  {report.byApp.map((app) => (
+                    <tr key={app.label}>
+                      <td className="py-1 text-slate-600">
+                        {app.label}
+                        <span className="ml-1 text-xs text-slate-400">
+                          ×{app.sales.count + app.repairs.count}
+                        </span>
+                      </td>
+                      <td className="tnum py-1 text-right text-slate-800">{money(app.total)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="mt-1 text-xs text-slate-400">
+                Paid by card or through an app, sales and repairs together — the figure to check each
+                app’s balance against.
+              </p>
+            </div>
+          )}
         </Section>
       </div>
 

@@ -3936,6 +3936,14 @@ try {
     if (await dialog.getByLabel('USD 100 notes').count()) {
       throw new Error('the note-by-note grid is back on the close dialog');
     }
+    /*
+     * Beside the count, not part of it: what came in by card and through
+     * each app this sitting — the figure the shop checks its Whish app
+     * against. The split sale earlier in the day put a piece through Whish.
+     */
+    await dialog.locator('[data-cash-apps] >> text=Not in the drawer').waitFor();
+    await dialog.locator('[data-cash-apps] >> text=Whish').waitFor();
+
     await dialog.locator('#countedUsd').fill('120');
     await dialog.locator('text=Against the app').waitFor();
     await dialog.locator('text=/over|short|matches/').first().waitFor();
@@ -3947,6 +3955,8 @@ try {
     await page.click('button:has-text("Close and check")');
     await page.waitForSelector('text=How the drawer came out', { timeout: 15000 });
     await page.waitForSelector('[role=dialog] >> text=Expected');
+    // And again on the way out, with the count.
+    await page.waitForSelector('[role=dialog] [data-cash-apps] >> text=Whish', { timeout: 10000 });
     await page.click('button:has-text("Done")');
     await page.waitForSelector('text=Cashbox closed', { timeout: 15000 });
   });

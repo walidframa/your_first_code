@@ -233,10 +233,12 @@ export const MANUAL = {
         en: [
           'What should be in the till right now, in both currencies, and everything that went in or out today. Money paid out — a supplier at the door, a delivery, petrol — is entered here so the drawer and the screen still agree at the end of the day.',
           'Close the day and you get a printable summary: what was sold, what was taken in cash, what went out, and what should be left to count.',
+          'The close also lists what came in by card and through each app — Whish, OMT and the rest — during the sitting, sales and repairs together. None of it went through the drawer, so it is not part of the count; it is the figure to check each app’s balance against before you go home.',
         ],
         ar: [
           'ما يجب أن يكون في الصندوق الآن بالعملتين، وكل ما دخل أو خرج اليوم. المبالغ المدفوعة — مورّد على الباب، توصيلة، بنزين — تُدخَل من هنا ليبقى الصندوق متطابقاً مع الشاشة في آخر النهار.',
           'أقفل اليوم فتحصل على ملخّص قابل للطباعة: ما بيع، وما قُبض نقداً، وما خرج، وما يجب أن يبقى لتعدّه.',
+          'يعرض الإقفال أيضاً ما قُبض بالبطاقة وعبر كل تطبيق — Whish وOMT وغيرها — خلال الجلسة، المبيعات والتصليحات معاً. لم يمرّ شيء منه بالصندوق فليس جزءاً من العدّ؛ وهو الرقم الذي تطابق عليه رصيد كل تطبيق قبل أن تذهب إلى البيت.',
         ],
       },
     },

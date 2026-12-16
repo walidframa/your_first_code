@@ -5,6 +5,7 @@ import {
   CASH_IN_REASONS,
   CASH_OUT_REASONS,
   DENOMINATIONS,
+  appsIn,
   closeSession,
   currentSession,
   drawerShort,
@@ -120,6 +121,13 @@ router.get('/current', requireAuth, (req, res) => {
      * account: there, the bank really is where it goes.
      */
     sweepTo: sweepTargetFor(session.account_id)?.name ?? null,
+    /*
+     * What came in by card and through each app while this drawer has been
+     * open. Not gated with the expected figure: none of it is in the drawer,
+     * so showing it tells a blind count nothing — and the person closing is
+     * the one who checks the Whish app against the day.
+     */
+    byApp: appsIn(session),
     movements: seesTheTill ? movements : movements.filter((m) => m.kind !== 'opening_float'),
     /*
      * What the shop has actually made while this till has been open — takings

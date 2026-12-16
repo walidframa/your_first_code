@@ -153,6 +153,52 @@ function OpenDrawer({ denominations, accountId, held, onClose, onOpened }) {
 /* ------------------------------------------------------------------ close */
 
 /**
+ * What came in by card and through each app during the sitting.
+ *
+ * Asked for at the close: "show how much are the Card payments and the
+ * Whish payments". None of it is in the drawer — it is beside the count, not
+ * part of it — and it is shown before the count as well as after, because it
+ * tells a blind count nothing and the person closing is the one who checks
+ * the Whish app against the day.
+ */
+function AppsTaken({ byApp, t }) {
+  const sides = (app) =>
+    [
+      app.sales.count ? `${app.sales.count} ${app.sales.count === 1 ? t('sale') : t('sales')}` : null,
+      app.repairs.count
+        ? `${app.repairs.count} ${app.repairs.count === 1 ? t('repair') : t('repairs')}`
+        : null,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  return (
+    <div className="rounded-xl bg-slate-50 px-3 py-2.5" data-cash-apps>
+      <p className="mb-1 text-xs font-medium tracking-wide text-slate-500 uppercase">
+        {t('Not in the drawer')}
+      </p>
+      {byApp?.length ? (
+        <dl className="space-y-1 text-sm">
+          {byApp.map((app) => (
+            <div key={app.label} className="flex items-baseline justify-between gap-3">
+              <dt className="text-slate-600">
+                {app.label}
+                <span className="ml-2 text-xs text-slate-400">{sides(app)}</span>
+              </dt>
+              <dd className="tnum shrink-0 font-semibold text-slate-900">{money(app.total)}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="text-sm text-slate-500">{t('Nothing came in by card or app this sitting.')}</p>
+      )}
+      <p className="mt-1.5 text-xs text-slate-500">
+        {t('Paid by card or through an app — sales and repairs together. It never went through the drawer, so it is not part of the count; it is the figure to check each app’s balance against.')}
+      </p>
+    </div>
+  );
+}
+
+/**
  * Closing a till.
  *
  * One figure per currency, typed. There used to be a grid above this asking
@@ -169,7 +215,7 @@ function OpenDrawer({ denominations, accountId, held, onClose, onOpened }) {
  * behind this dialog, so for them the difference is shown as they type — which
  * is the question they opened the dialog to answer.
  */
-function CloseDrawer({ accountId, expected, sweepTo, onClose, onClosed, onReport }) {
+function CloseDrawer({ accountId, expected, byApp, sweepTo, onClose, onClosed, onReport }) {
   const t = useT();
   const toast = useToast();
   const { rate } = useSettings();
@@ -300,6 +346,10 @@ function CloseDrawer({ accountId, expected, sweepTo, onClose, onClosed, onReport
             : 'The difference is recorded against this session, so the next one starts from what is really there.'}
         </p>
 
+        <div className="mt-4">
+          <AppsTaken byApp={result.byApp} t={t} />
+        </div>
+
         {/*
           * The report is offered here rather than only in the back office,
           * because this is the moment somebody wants it: the drawer has just
@@ -333,6 +383,8 @@ function CloseDrawer({ accountId, expected, sweepTo, onClose, onClosed, onReport
             tells you anything.
           </p>
         )}
+
+        <AppsTaken byApp={byApp} t={t} />
 
         <div>
           <p className="mb-1.5 text-sm font-medium text-slate-700">
@@ -703,6 +755,17 @@ export default function CashBox({
     onChanged?.();
   };
 
+  /*
+   * One sheet at a time. On a phone the drawer's menu is itself a sheet, and
+   * a count opened from it used to come up on top of it — the menu showing
+   * through the backdrop behind the figures being typed. The menu's job was
+   * to offer the button; once pressed, it steps aside.
+   */
+  const openDialog = (which) => {
+    setDialog(which);
+    if (popup) setDetailOpen(false);
+  };
+
   if (!state) return null;
   const { session, denominations, expected, profit, short } = state;
 
@@ -920,10 +983,10 @@ export default function CashBox({
               * the four that ends the shift.
               */}
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              <Button size="sm" variant="secondary" className="min-w-[6rem] flex-1" onClick={() => setDialog('in')}>
+              <Button size="sm" variant="secondary" className="min-w-[6rem] flex-1" onClick={() => openDialog('in')}>
                 <ArrowDownLeft size={15} /> {t('Cash in')}
               </Button>
-              <Button size="sm" variant="secondary" className="min-w-[6rem] flex-1" onClick={() => setDialog('out')}>
+              <Button size="sm" variant="secondary" className="min-w-[6rem] flex-1" onClick={() => openDialog('out')}>
                 <ArrowUpRight size={15} /> {t('Cash out')}
               </Button>
               {/*
@@ -939,7 +1002,7 @@ export default function CashBox({
                 size="sm"
                 variant="secondary"
                 className="min-w-[6rem] flex-1"
-                onClick={() => setDialog('expense')}
+                onClick={() => openDialog('expense')}
                 title="An expense paid out of this drawer"
               >
                 <Wallet size={15} /> {t('Expense')}
@@ -948,7 +1011,7 @@ export default function CashBox({
                 size="sm"
                 variant="secondary"
                 className="basis-full"
-                onClick={() => setDialog('close')}
+                onClick={() => openDialog('close')}
                 aria-label={t('Close the cashbox')}
                 title="Close the cashbox"
               >
@@ -1149,6 +1212,7 @@ export default function CashBox({
           accountId={accountId}
           sweepTo={state.sweepTo}
           expected={state?.expected ?? null}
+          byApp={state?.byApp ?? []}
           onClose={() => setDialog(null)}
           onClosed={done}
           onReport={(id) => {

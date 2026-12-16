@@ -96,6 +96,26 @@ export function wrapText(text, width, size, bold = false) {
  * shown a question mark knows something was dropped; a reader shown a broken
  * file does not.
  */
+/*
+ * The punctuation the app writes with — a curly apostrophe, an em dash — is
+ * not Latin-1, but WinAnsi keeps it in the 0x80–0x9F gap that Latin-1 leaves
+ * empty. It used to go the way of Arabic, as a question mark, so every report
+ * read "the owner?s money" and "however it was paid ? a shift report", and
+ * carried a footnote apologising for it.
+ */
+const WIN_ANSI = {
+  0x20ac: 0x80, // €
+  0x2026: 0x85, // …
+  0x2018: 0x91, // ‘
+  0x2019: 0x92, // ’
+  0x201c: 0x93, // “
+  0x201d: 0x94, // ”
+  0x2022: 0x95, // •
+  0x2013: 0x96, // –
+  0x2014: 0x97, // —
+  0x2122: 0x99, // ™
+};
+
 function pdfString(text) {
   let out = '';
   let dropped = false;
@@ -108,6 +128,8 @@ function pdfString(text) {
     } else if (code >= 160 && code <= 255) {
       // WinAnsi and Latin-1 agree here, so an octal escape is enough.
       out += `\\${code.toString(8).padStart(3, '0')}`;
+    } else if (WIN_ANSI[code]) {
+      out += `\\${WIN_ANSI[code].toString(8).padStart(3, '0')}`;
     } else {
       out += '?';
       dropped = true;

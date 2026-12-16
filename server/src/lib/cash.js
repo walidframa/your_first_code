@@ -628,6 +628,70 @@ export function branchOfSession(session) {
     ?.branch_id ?? null;
 }
 
+/**
+ * Money taken while the till was open that never went through the drawer:
+ * card and app payments, each app on its own line.
+ *
+ * Asked for at the close — "show how much are the Card payments and the
+ * Whish payments". The count is of the drawer and none of this is in it; it
+ * is here because the person closing the till is the person about to check
+ * the Whish app against the day, and a figure they have to go to the
+ * dashboard for is a figure they check tomorrow. Sales and repairs both: a
+ * Whish transfer for a screen is in the same balance as one for a charger.
+ *
+ * Pounds are read through the sale's own rate; a repair payment carries
+ * none, so the sitting's rate stands in. A card with no app named is "Card".
+ */
+export function appsIn(session) {
+  const branchId = branchOfSession(session);
+  const rate = session.exchange_rate || Number(getSettings().exchange_rate) || 0;
+  const sales = db
+    .prepare(
+      `SELECT COALESCE(NULLIF(op.label, ''), 'Card') AS label,
+              COALESCE(SUM(op.amount_usd + CASE WHEN COALESCE(o.exchange_rate, 0) > 0
+                                                THEN op.amount_lbp / o.exchange_rate ELSE 0 END), 0) AS total,
+              COUNT(DISTINCT o.id) AS count
+         FROM order_payments op
+         JOIN orders o ON o.id = op.order_id
+        WHERE o.status = 'completed' AND op.method = 'card'
+          AND o.created_at >= ? AND o.created_at <= COALESCE(?, datetime('now'))
+          AND (? IS NULL OR o.branch_id = ?)
+        GROUP BY 1`,
+    )
+    .all(session.opened_at, session.closed_at, branchId, branchId);
+  const repairs = db
+    .prepare(
+      `SELECT COALESCE(NULLIF(rp.label, ''), 'Card') AS label,
+              COALESCE(SUM(rp.amount_usd + CASE WHEN ? > 0 THEN rp.amount_lbp / ? ELSE 0 END), 0) AS total,
+              COUNT(DISTINCT rp.ticket_id) AS count
+         FROM repair_payments rp
+         JOIN repair_tickets t ON t.id = rp.ticket_id
+        WHERE rp.method = 'card'
+          AND rp.created_at >= ? AND rp.created_at <= COALESCE(?, datetime('now'))
+          AND (? IS NULL OR t.branch_id = ?)
+        GROUP BY 1`,
+    )
+    .all(rate, rate, session.opened_at, session.closed_at, branchId, branchId);
+
+  const byLabel = new Map();
+  const fold = (rows, side) => {
+    for (const r of rows) {
+      const app = byLabel.get(r.label) || {
+        label: r.label,
+        total: 0,
+        sales: { count: 0, total: 0 },
+        repairs: { count: 0, total: 0 },
+      };
+      app[side] = { count: r.count, total: round2(r.total) };
+      app.total = round2(app.total + r.total);
+      byLabel.set(r.label, app);
+    }
+  };
+  fold(sales, 'sales');
+  fold(repairs, 'repairs');
+  return [...byLabel.values()].sort((a, b) => b.total - a.total);
+}
+
 export function sessionSummary(sessionId) {
   const session = sessionById(sessionId);
   if (!session) return null;
@@ -682,6 +746,8 @@ export function sessionSummary(sessionId) {
     sales: sales.map((s) => ({ ...s, total: round2(s.total) })),
     salesTotal: round2(sales.reduce((sum, s) => sum + s.total, 0)),
     refunds: { orders: refunds.orders, total: round2(refunds.total) },
+    /* The card and app money, by app — none of it in the drawer. */
+    byApp: appsIn(session),
   };
 }
 
