@@ -100,6 +100,19 @@ test('accented Latin survives, because plenty of Lebanese names carry it', () =>
   assert.match(text, /Caf\\351 B\\351chara/, 'WinAnsi octal escapes, not question marks');
 });
 
+test('the dashes and curly quotes the app writes with are drawn, not dropped', () => {
+  /*
+   * Every report said "the owner?s money" and "however it was paid ? a shift
+   * report", and ended with a footnote about characters it could not print.
+   * WinAnsi has them; the encoder only knew the Latin-1 half of it.
+   */
+  const doc = createDocument();
+  doc.text('The owner’s money — “all of it”… 5–6 •');
+  const text = doc.end().toString('latin1');
+  assert.equal(doc.unsupportedText, false, 'nothing here is outside WinAnsi');
+  assert.match(text, /owner\\222s money \\227 \\223all of it\\224\\205 5\\2266 \\225/);
+});
+
 test('measuring is what makes a column of figures line up', () => {
   assert.ok(textWidth('$1,000.00', 10) > textWidth('$1.00', 10));
   assert.ok(

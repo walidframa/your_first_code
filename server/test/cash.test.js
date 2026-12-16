@@ -458,6 +458,70 @@ test('the shift report totals sales by how they were paid', async () => {
   assert.ok(summary.byKind.some((k) => k.kind === 'sale'));
 });
 
+test('the close says how much came in by card and on Whish, sales and repairs together', async () => {
+  /*
+   * Asked for from the counter: "when closing the cashbox, show how much are
+   * the Card payments and the Whish payments". None of it is in the drawer;
+   * it is the figure the shop checks its Whish app against at the end of the
+   * day, and a repair paid on Whish is in that same balance.
+   */
+  await req('POST', '/cash/open', { openingUsd: 50 }, adminToken);
+  const item = await product('BAK-002');
+  const sell = (tenders) =>
+    req('POST', '/orders', { items: [{ productId: item.id, quantity: 1 }], tenders }, cashierToken);
+
+  const whish = await sell([{ method: 'card', amountUsd: 60, label: 'Whish' }]);
+  assert.equal(whish.status, 201, JSON.stringify(whish.json));
+  const bank = await sell([{ method: 'card', amountUsd: 25 }]);
+  assert.equal(bank.status, 201, JSON.stringify(bank.json));
+  const notes = await sell([{ method: 'cash', amountUsd: 10 }]);
+  assert.equal(notes.status, 201, JSON.stringify(notes.json));
+
+  const ticket = (
+    await req('POST', '/repairs', { customerName: 'Whish Payer', device: 'A54', fault: 'Glass', quoted: 40 }, adminToken)
+  ).json.ticket;
+  const paid = await req(
+    'POST',
+    `/repairs/${ticket.id}/payment`,
+    { payments: [{ currency: 'USD', amount: 20, method: 'whish' }] },
+    adminToken,
+  );
+  assert.equal(paid.status, 201, JSON.stringify(paid.json));
+
+  // Before the count, on the panel the close dialog reads from.
+  const open = (await req('GET', '/cash/current', null, cashierToken)).json;
+  const byApp = Object.fromEntries(open.byApp.map((a) => [a.label, a]));
+  assert.equal(byApp.Whish.total, 80, 'the sale and the repair, both on Whish');
+  assert.equal(byApp.Whish.sales.count, 1);
+  assert.equal(byApp.Whish.repairs.count, 1);
+  assert.equal(byApp.Whish.repairs.total, 20);
+  assert.equal(byApp.Card.total, 25, 'a bank card with no app named');
+  assert.ok(!('cash' in byApp) && !('Cash' in byApp), 'the notes are in the drawer, not here');
+  assert.equal(open.byApp[0].label, 'Whish', 'the biggest app first');
+
+  // After it, on the summary the close hands back and on the report.
+  const closed = await req('POST', '/cash/close', { countedUsd: 60 }, adminToken);
+  assert.equal(closed.status, 200, JSON.stringify(closed.json));
+  assert.deepEqual(
+    closed.json.byApp.map((a) => [a.label, a.total]),
+    [['Whish', 80], ['Card', 25]],
+  );
+  const report = (await req('GET', `/cash/sessions/${closed.json.session.id}/report`, null, adminToken)).json
+    .report;
+  assert.deepEqual(
+    report.byApp.map((a) => [a.label, a.total]),
+    [['Whish', 80], ['Card', 25]],
+  );
+
+  // A sitting opened afterwards starts from nothing — the money was the last
+  // one's. Sittings are timed to the second, so let the clock tick first.
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  await req('POST', '/cash/open', { openingUsd: 0 }, adminToken);
+  const next = (await req('GET', '/cash/current', null, adminToken)).json;
+  assert.deepEqual(next.byApp, []);
+  await req('POST', '/cash/close', { countedUsd: 0 }, adminToken);
+});
+
 test('a customer settling their account at the register fills the drawer', async () => {
   await req('POST', '/cash/open', { openingUsd: 0 }, adminToken);
   const customer = (

@@ -112,7 +112,7 @@ export function buildCashReport(sessionId, { includeProfit = false } = {}) {
   const summary = sessionSummary(sessionId);
   if (!summary) return null;
 
-  const { session, movements, expected, byKind, sales, salesTotal, refunds } = summary;
+  const { session, movements, expected, byKind, sales, salesTotal, refunds, byApp } = summary;
   const closed = session.status === 'closed';
   const settings = getSettings();
 
@@ -175,6 +175,8 @@ export function buildCashReport(sessionId, { includeProfit = false } = {}) {
     sales,
     salesTotal,
     refunds,
+    /* By card and app — sales and repairs together, none of it in the drawer. */
+    byApp,
     movements: movements.map((m) => ({
       ...m,
       label: KIND_LABELS[m.kind] || m.kind,
@@ -452,6 +454,28 @@ export function renderCashReportPdf(report, { generatedBy = null, timeZone = 'UT
     );
   }
   doc.gap(10);
+
+  /* ----------------------------------------------------- not in the drawer */
+
+  if (report.byApp.length > 0) {
+    section(doc, 'By card and app');
+    for (const app of report.byApp) {
+      const parts = [];
+      if (app.sales.count) parts.push(`${app.sales.count} ${app.sales.count === 1 ? 'sale' : 'sales'}`);
+      if (app.repairs.count) parts.push(`${app.repairs.count} ${app.repairs.count === 1 ? 'repair' : 'repairs'}`);
+      doc.row([
+        { text: `${app.label}  ${parts.join(' · ')}`, width: 260, color: INK },
+        { text: usd(app.total), align: 'right', color: INK },
+      ]);
+    }
+    doc.gap(2);
+    doc.paragraph(
+      'Paid by card or through an app while this till was open, sales and repairs together. ' +
+        'None of it went through the drawer; it is the figure to check each app’s balance against.',
+      { size: 8, color: MUTED },
+    );
+    doc.gap(10);
+  }
 
   /* --------------------------------------------------------- the profit */
 

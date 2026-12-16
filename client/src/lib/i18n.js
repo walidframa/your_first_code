@@ -222,6 +222,14 @@ const AR = {
   'Show the drawer detail': 'إظهار تفاصيل الصندوق',
   'Hide the drawer detail': 'إخفاء تفاصيل الصندوق',
   'Refresh cash on hand': 'تحديث النقد الموجود',
+  'Not in the drawer': 'ليس في الصندوق',
+  'Nothing came in by card or app this sitting.': 'لم يُقبض شيء بالبطاقة أو عبر تطبيق في هذه الجلسة.',
+  'Paid by card or through an app — sales and repairs together. It never went through the drawer, so it is not part of the count; it is the figure to check each app’s balance against.':
+    'دُفع بالبطاقة أو عبر تطبيق — المبيعات والتصليحات معاً. لم يمرّ بالصندوق فليس جزءاً من العدّ؛ وهو الرقم الذي تطابق عليه رصيد كل تطبيق.',
+  sale: 'بيع',
+  sales: 'مبيعات',
+  repair: 'تصليح',
+  repairs: 'تصليحات',
 
   // — when the server is away ——————————————————————————————————————
   'Selling on its own — the server is not answering.':
