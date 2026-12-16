@@ -199,10 +199,12 @@ export const MANUAL = {
         en: [
           'A phone comes in broken. You write down whose it is, what is wrong with it, and what you expect to charge; the customer gets a ticket with a code on it.',
           'Parts used on the repair come out of your stock, so a screen fitted to somebody\'s phone leaves the shelf the same way a screen sold over the counter does.',
+          'Money can be taken at any point — on drop-off, on pick-up, or some of each — in cash, by card or on Whish, or put on the customer’s account. Cash goes into the open cashbox; card and Whish money does not, and the ticket says which was which.',
         ],
         ar: [
           'يصل هاتف معطّل. تسجّل صاحبه، والعطل، والمبلغ المتوقّع؛ ويأخذ الزبون إيصالاً عليه رمز.',
           'القطع المستخدمة في التصليح تُخصم من مخزونك، فالشاشة التي تُركَّب على هاتف زبون تغادر الرف تماماً كالشاشة التي تُباع على الكاشير.',
+          'يمكن قبض المال في أي وقت — عند التسليم أو عند الاستلام أو بعضه في كل مرة — نقداً أو بالبطاقة أو عبر ويش، أو تسجيله على حساب الزبون. النقد يدخل الصندوق المفتوح؛ أما مال البطاقة وويش فلا يمرّ به، والتذكرة تبيّن أيّهما كان.',
         ],
       },
     },

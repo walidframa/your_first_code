@@ -1,5 +1,5 @@
 import { matchesSearch } from '../lib/search';
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ChevronDown,
@@ -171,14 +171,29 @@ function LinePrice({ item, onClose, onSet }) {
 
 export default function Checkout() {
   /*
+   * Is this the screen on show? The register stays mounted behind the other
+   * tabs now (see TabPanes), so "mounted" no longer means "in front", and
+   * everything below that used to mean the latter asks this instead.
+   */
+  const inFront = useTabActive();
+
+  /*
    * While this page is on screen, every request says it is the register's —
    * which is what sends a refund out of the drawer rather than out of the
    * shop's main cash. Cleared the moment it is left. See api.js.
+   *
+   * On show, not merely mounted: with the register alive behind the back
+   * office, "mounted" would have every expense and every refund written from
+   * the Sales screen claim the drawer — which is what happened.
+   *
+   * A layout effect, so it has run before any child's effect sends the first
+   * request of a return to this tab.
    */
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (!inFront) return undefined;
     setAtRegister(true);
     return () => setAtRegister(false);
-  }, []);
+  }, [inFront]);
 
   const toast = useToast();
   const confirm = useConfirm();
@@ -250,9 +265,10 @@ export default function Checkout() {
    * while somebody reads a report is their battery, not ours.
    */
   useEffect(() => {
+    if (!inFront) return undefined;
     keepAwake();
     return () => letSleep();
-  }, []);
+  }, [inFront]);
 
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -1329,7 +1345,6 @@ export default function Checkout() {
    * F4 opens the shelf of held ones. Holding is a queue-length problem, and
    * reaching for the mouse is exactly what there is no time for.
    */
-  const inFront = useTabActive();
   useEffect(() => {
     function onKey(e) {
       // Behind another tab, the keys are that tab's.

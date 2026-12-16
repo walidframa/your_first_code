@@ -26,6 +26,10 @@ import {
   outstandingOn,
   correctMoney,
   editTradeIn,
+  readRepairTenders,
+  cashTender,
+  recordRepairPayments,
+  describePayments,
 } from '../lib/repairs.js';
 import { repairMessage, sendable } from '../lib/whatsapp.js';
 import { branchScope } from '../lib/branchScope.js';
@@ -230,24 +234,15 @@ router.delete('/parts/:partId', requireAuth, (req, res) => {
   }
 });
 
-/** Add up a list of {currency, amount} into the two currencies. */
-function tally(payments) {
-  let paidUsd = 0;
-  let paidLbp = 0;
-  for (const p of payments || []) {
-    if (p?.currency === 'USD') paidUsd += Number(p.amount) || 0;
-    if (p?.currency === 'LBP') paidLbp += Number(p.amount) || 0;
-  }
-  return { paidUsd, paidLbp };
-}
-
 /**
  * Take money on a job that is still on the bench.
  *
  * The common case, and until now the app had no way to say it: the customer
  * hands over the phone and pays the agreed price on the spot, then comes back
  * on Thursday. The cash goes into the drawer the moment it is taken, because it
- * is in the drawer, and the ticket carries on being a ticket.
+ * is in the drawer, and the ticket carries on being a ticket. Card and Whish
+ * money is written on the ticket and nowhere near the drawer — see
+ * readRepairTenders.
  */
 router.post('/:id/payment', requireAuth, (req, res) => {
   const { charged = null, payments = [], note, outsideCost, onAccount = false, amount = null } = req.body || {};
@@ -274,14 +269,16 @@ router.post('/:id/payment', requireAuth, (req, res) => {
       const ticket = db.prepare('SELECT * FROM repair_tickets WHERE id = ?').get(req.params.id);
       if (!ticket) throw new Error('Ticket not found');
 
-      const { paidUsd, paidLbp } = tally(payments);
-      if (requiresSession() && !registerSession(ticket.branch_id)) {
+      const tender = readRepairTenders(payments);
+      // Only the cash needs a drawer to go into; a card or a Whish transfer
+      // does not touch it, and refusing those would stop the bench for no reason.
+      if ((tender.cashUsd > 0 || tender.cashLbp > 0) && requiresSession() && !registerSession(ticket.branch_id)) {
         throw new Error('The cashbox is closed — open it before taking cash');
       }
       recordMovement({
         kind: 'sale',
-        amountUsd: paidUsd,
-        amountLbp: paidLbp,
+        amountUsd: tender.cashUsd,
+        amountLbp: tender.cashLbp,
         note: `Repair ${ticket.ticket_number}`,
         userId: req.user.id,
         // The counter drawer, not the shop's default account: a repair is paid
@@ -289,7 +286,11 @@ router.post('/:id/payment', requireAuth, (req, res) => {
         accountId: registerAccountId(ticket.branch_id),
       });
 
-      return takePayment(ticket.id, { charged, paidUsd, paidLbp, note, outsideCost }, req.user.id);
+      return takePayment(
+        ticket.id,
+        { charged, paidUsd: tender.paidUsd, paidLbp: tender.paidLbp, note, outsideCost, lines: tender.lines },
+        req.user.id,
+      );
     })();
 
     res.status(201).json(detail);
@@ -339,27 +340,31 @@ router.post('/:id/collect', requireAuth, (req, res) => {
        * built on the quote — so a job quoted at $100 and handed back at $80
        * took $100 out of the customer's hand.
        */
-      const { paidUsd, paidLbp } = takeBalance
-        ? { paidUsd: outstandingOn({ ...ticket, charged: amount }, getSettings().exchange_rate), paidLbp: 0 }
-        : tally(payments);
+      const tender = takeBalance
+        ? cashTender(outstandingOn({ ...ticket, charged: amount }, getSettings().exchange_rate))
+        : readRepairTenders(payments);
+      const { paidUsd, paidLbp } = tender;
 
       // What it cost the shop, written down in the same breath as what it was
       // charged: this is the moment the profit on the job becomes real.
       setOutsideCost(ticket.id, outsideCost, req.user.id);
 
-      if (paidUsd > 0 || paidLbp > 0) {
+      // The cash part goes into the drawer; a card or a Whish transfer is
+      // written on the ticket and nowhere near it.
+      if (tender.cashUsd > 0 || tender.cashLbp > 0) {
         if (requiresSession() && !registerSession(ticket.branch_id)) {
           throw new Error('The cashbox is closed — open it before taking cash');
         }
         recordMovement({
           kind: 'sale',
-          amountUsd: paidUsd,
-          amountLbp: paidLbp,
+          amountUsd: tender.cashUsd,
+          amountLbp: tender.cashLbp,
           note: `Repair ${ticket.ticket_number}`,
           userId: req.user.id,
           accountId: registerAccountId(ticket.branch_id),
         });
       }
+      recordRepairPayments(ticket.id, tender.lines, req.user.id);
 
       db.prepare(
         `UPDATE repair_tickets
@@ -382,7 +387,7 @@ router.post('/:id/collect', requireAuth, (req, res) => {
       }
       db.prepare(
         `INSERT INTO repair_events (ticket_id, status, note, user_id) VALUES (?, 'collected', ?, ?)`,
-      ).run(ticket.id, note || null, req.user.id);
+      ).run(ticket.id, note || (tender.lines.length ? describePayments(tender.lines) : null), req.user.id);
 
       return ticketWithDetail(ticket.id);
     })();

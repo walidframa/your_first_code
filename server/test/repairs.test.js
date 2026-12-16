@@ -663,6 +663,108 @@ test('a paid repair puts the money in the drawer', async () => {
   assert.equal(after.usd, before.usd + 35, 'the repair was paid into the till');
 });
 
+test('a repair paid by card or on Whish leaves the drawer alone, and the ticket says how it was paid', async () => {
+  const t = (
+    await req(
+      'POST',
+      '/repairs',
+      { customerName: 'Whish Payer', device: 'Pixel 7', fault: 'Back glass', quoted: 60 },
+      adminToken,
+    )
+  ).json.ticket;
+
+  const before = (await req('GET', '/cash/current', null, adminToken)).json.expected;
+
+  // Part of it on Whish while the phone is on the bench.
+  const part = await req(
+    'POST',
+    `/repairs/${t.id}/payment`,
+    { charged: 60, payments: [{ currency: 'USD', amount: 20, method: 'whish' }] },
+    adminToken,
+  );
+  assert.equal(part.status, 201, JSON.stringify(part.json));
+  assert.equal(part.json.ticket.paid_usd, 20);
+  assert.equal(part.json.outstanding, 40);
+  assert.deepEqual(
+    part.json.payments.map((p) => [p.method, p.label, p.amount_usd]),
+    [['card', 'Whish', 20]],
+    'Whish is card with its name on it, as at the register',
+  );
+  assert.ok(
+    part.json.events.some((e) => e.status === 'payment' && /\$20\.00 on Whish/.test(e.note || '')),
+    'the history says how it came',
+  );
+
+  // The rest by card when it is handed back.
+  const handed = await req(
+    'POST',
+    `/repairs/${t.id}/collect`,
+    { charged: 60, outsideCost: 0, payments: [{ currency: 'USD', amount: 40, method: 'card' }] },
+    adminToken,
+  );
+  assert.equal(handed.status, 200, JSON.stringify(handed.json));
+  assert.equal(handed.json.ticket.status, 'collected');
+  assert.equal(handed.json.ticket.paid_usd, 60);
+  assert.equal(handed.json.outstanding, 0);
+  assert.deepEqual(
+    handed.json.payments.map((p) => [p.method, p.label, p.amount_usd]),
+    [
+      ['card', 'Whish', 20],
+      ['card', null, 40],
+    ],
+  );
+
+  const after = (await req('GET', '/cash/current', null, adminToken)).json.expected;
+  assert.equal(after.usd, before.usd, 'none of it went through the drawer');
+
+  // And the Whish figure reaches the dashboard's by-app breakdown.
+  const summary = (await req('GET', '/reports/summary', null, adminToken)).json;
+  const whish = (summary.paymentApps || []).find((a) => a.label === 'Whish');
+  assert.ok(whish && whish.revenue >= 20, `Whish is counted by app: ${JSON.stringify(summary.paymentApps)}`);
+
+  // Something that is not a way to pay is refused before anything moves.
+  const odd = await req(
+    'POST',
+    `/repairs/${t.id}/payment`,
+    { payments: [{ currency: 'USD', amount: 5, method: 'cheque' }] },
+    adminToken,
+  );
+  assert.equal(odd.status, 400);
+});
+
+test('cash and a card on one hand-back: only the cash goes into the drawer', async () => {
+  const t = (
+    await req(
+      'POST',
+      '/repairs',
+      { customerName: 'Split Payer', device: 'Galaxy A34', fault: 'Speaker', quoted: 50 },
+      adminToken,
+    )
+  ).json.ticket;
+  const before = (await req('GET', '/cash/current', null, adminToken)).json.expected;
+  const handed = await req(
+    'POST',
+    `/repairs/${t.id}/collect`,
+    {
+      charged: 50,
+      outsideCost: 0,
+      payments: [
+        { currency: 'USD', amount: 30, method: 'cash' },
+        { currency: 'USD', amount: 20, method: 'card' },
+      ],
+    },
+    adminToken,
+  );
+  assert.equal(handed.status, 200, JSON.stringify(handed.json));
+  assert.equal(handed.json.ticket.paid_usd, 50);
+  const after = (await req('GET', '/cash/current', null, adminToken)).json.expected;
+  assert.equal(Math.round((after.usd - before.usd) * 100) / 100, 30, 'the drawer took the cash and only the cash');
+  assert.ok(
+    handed.json.events.some((e) => e.status === 'collected' && /\$30\.00 in cash, \$20\.00 by card/.test(e.note || '')),
+    'the hand-back says what came and how',
+  );
+});
+
 test('handed back at less than the quote, the till takes what was charged, not what was quoted', async () => {
   const t = (
     await req(
