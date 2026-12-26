@@ -3,6 +3,7 @@ import { Search, Smartphone } from 'lucide-react';
 import api from '../api';
 import { EmptyState, Modal, Skeleton, cx, money } from './ui';
 import { unitHeading, unitKindOf, unitLabel } from '../lib/imei';
+import { useBranch } from '../context/BranchContext';
 
 const CONDITION_STYLE = {
   new: 'bg-brand-50 text-brand-700',
@@ -23,6 +24,18 @@ export default function UnitPicker({ product, onPick, onClose }) {
   const [term, setTerm] = useState('');
   const serial = unitKindOf(product) === 'serial';
   const word = unitHeading(product);
+  /*
+   * Which shelf each one is standing on. The register sells what is at this
+   * counter; a handset at the other branch is shown — the customer asking
+   * for it deserves "it is at Ashrafieh" rather than a list that pretends it
+   * does not exist — but cannot be picked, because the server would refuse
+   * it, and used not to: a phone sold from the wrong counter came off the
+   * shelf it was really on while the sale said otherwise.
+   */
+  const { branches, branchId } = useBranch();
+  const mainId = branches.find((b) => b.is_main)?.id ?? null;
+  const here = (u) => branches.length < 2 || (u.branch_id ?? mainId) === (branchId ?? mainId);
+  const whereIs = (u) => branches.find((b) => b.id === (u.branch_id ?? mainId))?.name || 'another branch';
 
   useEffect(() => {
     let cancelled = false;
@@ -37,8 +50,11 @@ export default function UnitPicker({ product, onPick, onClose }) {
   const shown = useMemo(() => {
     if (!units) return [];
     const t = term.replace(/[\s-]/g, '').toUpperCase();
-    return t ? units.filter((u) => u.imei.includes(t) || (u.imei2 || '').includes(t)) : units;
-  }, [units, term]);
+    const matching = t ? units.filter((u) => u.imei.includes(t) || (u.imei2 || '').includes(t)) : units;
+    /* The ones that can be sold from this counter first; the rest after, greyed. */
+    return [...matching].sort((a, b) => Number(here(b)) - Number(here(a)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [units, term, branches, branchId]);
 
   return (
     <Modal open onClose={onClose} title={product.name} subtitle={serial ? 'Which one?' : 'Which handset?'} size="md">
@@ -70,13 +86,26 @@ export default function UnitPicker({ product, onPick, onClose }) {
             {shown.map((u) => (
               <li key={u.id}>
                 <button
-                  onClick={() => onPick(u)}
-                  className="flex w-full items-center gap-3 rounded-xl bg-white px-3 py-2.5 text-left ring-1 ring-slate-200 transition hover:bg-slate-50 hover:ring-brand-400"
+                  onClick={() => here(u) && onPick(u)}
+                  disabled={!here(u)}
+                  title={here(u) ? undefined : `At ${whereIs(u)} — transfer it here to sell it`}
+                  data-elsewhere={here(u) ? undefined : whereIs(u)}
+                  className={cx(
+                    'flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left ring-1 transition',
+                    here(u)
+                      ? 'bg-white ring-slate-200 hover:bg-slate-50 hover:ring-brand-400'
+                      : 'cursor-not-allowed bg-slate-50 text-slate-400 ring-slate-100',
+                  )}
                 >
-                  <span className="flex-1 font-mono text-sm text-slate-800">
+                  <span className={cx('flex-1 font-mono text-sm', here(u) ? 'text-slate-800' : 'text-slate-400')}>
                     {u.imei}
                     {u.imei2 && <span className="block text-xs text-slate-400">{u.imei2}</span>}
                   </span>
+                  {!here(u) && (
+                    <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-medium text-slate-600">
+                      at {whereIs(u)}
+                    </span>
+                  )}
                   <span
                     className={cx(
                       'rounded-full px-2 py-0.5 text-xs font-medium capitalize',

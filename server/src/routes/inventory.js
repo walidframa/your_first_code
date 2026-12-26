@@ -3,7 +3,7 @@ import { db, transaction, ADJUSTMENT_REASONS } from '../db.js';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
 import { branchParams, branchScope } from '../lib/branchScope.js';
 import { moveStock, stockAt, stockMap, stockByBranchMap } from '../lib/stock.js';
-import { repairStock, restoreImportRun, stockCheck } from '../lib/stockAudit.js';
+import { repairStock, restoreImportRun, stockCheck, acceptLedgerGap } from '../lib/stockAudit.js';
 import {
   applyCount,
   cancelCount,
@@ -27,6 +27,21 @@ router.get('/check', requireAuth, requirePermission('inventory'), (req, res) => 
 router.post('/check/repair', requireAuth, requirePermission('inventory'), (req, res) => {
   try {
     res.json(repairStock(req.user.id));
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.post('/check/accept-gap', requireAuth, requirePermission('inventory'), (req, res) => {
+  try {
+    res.json(
+      acceptLedgerGap({
+        productId: Number(req.body?.productId),
+        branchId: req.body?.branchId ? Number(req.body.branchId) : req.branchId,
+        userId: req.user.id,
+        note: req.body?.note ?? null,
+      }),
+    );
   } catch (err) {
     res.status(400).json({ error: err.message });
   }

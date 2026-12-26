@@ -919,9 +919,24 @@ function sellUnitsOut({ doc, item, product, direction, userId, note, branchId = 
   }
 
   const units = unitsNamedOn(item, product, 'say which ones are being sold');
+  /* Goods leave the branch the invoice belongs to — see applyDocumentStock. */
+  const invoicedAt = branchId ?? mainBranchId();
   for (const unit of units) {
     if (!isAvailable(unit.status)) {
       throw new Error(`${unit.imei} is already ${unit.status.replace('_', ' ')}`);
+    }
+    /*
+     * And it has to be standing there. Invoicing a handset from the other
+     * branch took it off that shelf while the paper said it left this one,
+     * and the two counts drifted apart by the phones sold across town. The
+     * register refuses the same sale the same way.
+     */
+    const standsAt = unit.branch_id ?? mainBranchId();
+    if (standsAt !== invoicedAt) {
+      const there = db.prepare('SELECT name FROM branches WHERE id = ?').get(standsAt);
+      throw new Error(
+        `${unit.imei} is at ${there?.name ?? 'another branch'} — transfer it to this branch before invoicing it`,
+      );
     }
     const inTransit = db
       .prepare(

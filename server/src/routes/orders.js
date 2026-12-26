@@ -25,7 +25,9 @@ import {
   refundOrder as refundWallets,
   refundOrderLine as refundWalletLine,
 } from '../lib/wallets.js';
-import { moveStock, stockAt, stockElsewhere } from '../lib/stock.js';
+import { mainBranchId, moveStock, stockAt, stockElsewhere } from '../lib/stock.js';
+import { logStockMovement } from '../lib/stockLog.js';
+import { branchById } from '../lib/branches.js';
 import {
   availableFromParts,
   movePartsStock,
@@ -371,6 +373,22 @@ router.post('/', requireAuth, requirePermission('register'), (req, res) => {
           // off the shelf once.
           if (claimedUnits.has(unit.id)) throw new Error(`${unit.imei} is on this sale twice`);
           claimedUnits.add(unit.id);
+          /*
+           * And standing at this counter. A phone is one object in one shop,
+           * and the shelf it comes off is the one it is really on — so a sale
+           * rung up at the other branch took it off *this* shelf while saying
+           * it happened there, and the two branches' counts drifted apart by
+           * exactly the phones sold across town. Refused by name, with where
+           * the handset is, the way a loose product short here names the
+           * branch that has it.
+           */
+          const standsAt = unit.branch_id ?? mainBranchId();
+          if (standsAt !== branchId) {
+            const there = branchById(standsAt);
+            throw new Error(
+              `${unit.imei} is at ${there?.name ?? 'another branch'} — transfer it here before selling it`,
+            );
+          }
         } else {
           /*
            * A unit named against a product that is not serialised is a caller
@@ -868,6 +886,7 @@ router.post('/', requireAuth, requirePermission('register'), (req, res) => {
           // Stock is recounted from the units rather than decremented, so the
           // two can never drift apart.
           syncStockFromUnits(li.product.id);
+          logStockMovement({ productId: li.product.id, userId: req.user.id, delta: -1, reason: 'sale', note: orderNumber, branchId });
         } else if (li.product.validity_days) {
           /*
            * A validity card is three things happening at once.
@@ -918,6 +937,14 @@ router.post('/', requireAuth, requirePermission('register'), (req, res) => {
             } else {
               // A linked card held as ordinary stock comes off the shelf instead.
               moveStock({ branchId, productId: linked.id, delta: -each });
+              logStockMovement({
+                productId: linked.id,
+                userId: req.user.id,
+                delta: -each,
+                reason: 'sale',
+                note: `${orderNumber} · ${li.product.name}`,
+                branchId,
+              });
             }
           }
 
@@ -960,8 +987,19 @@ router.post('/', requireAuth, requirePermission('register'), (req, res) => {
            * which is the whole point of letting the counter change them.
            */
           movePartsStock({ branchId, parts: li.parts, quantity: li.quantity });
+          for (const c of li.parts) {
+            logStockMovement({
+              productId: c.productId,
+              userId: req.user.id,
+              delta: -(Number(c.quantity) || 0) * li.quantity,
+              reason: 'sale',
+              note: `${orderNumber} · ${li.product.name}`,
+              branchId,
+            });
+          }
         } else {
           moveStock({ branchId, productId: li.product.id, delta: -li.quantity });
+          logStockMovement({ productId: li.product.id, userId: req.user.id, delta: -li.quantity, reason: 'sale', note: orderNumber, branchId });
         }
       }
 
@@ -1452,9 +1490,10 @@ router.post('/:id/refund', requireAuth, requirePermission('refunds'), (req, res)
     });
   }
 
+  /* What the void hands back; worked out inside the transaction, read by the notice after it. */
+  let refundable = round2(order.total);
   transaction(() => {
     const items = db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(order.id);
-
 
     /*
      * Cards never came off a shelf, so nothing goes back on one — the credit is
@@ -1469,7 +1508,25 @@ router.post('/:id/refund', requireAuth, requirePermission('refunds'), (req, res)
         .map((r) => r.product_id),
     );
 
+    /*
+     * What is still out. A line returned one at a time before the void has
+     * already gone back on the shelf and already been paid for, and putting
+     * the whole line back again counted the returned ones twice — a sale of
+     * four with one brought back left the shelf one heavier than before the
+     * sale, and the customer paid out for the same item twice.
+     */
+    let alreadyRefunded = 0;
     for (const item of items) {
+      const returned = Number(item.returned_qty) || 0;
+      if (returned > 0 && item.quantity > 0) {
+        alreadyRefunded = round2(alreadyRefunded + (lineShareOfTotal(order, item) * returned) / item.quantity);
+      }
+    }
+    refundable = round2(Math.max(0, order.total - alreadyRefunded));
+
+    for (const item of items) {
+      const back = item.quantity - (Number(item.returned_qty) || 0);
+      if (back <= 0) continue;
       // Serialised lines are put back by identity below; adding to `stock` here
       // as well would count the returned handset twice.
       if (item.product_id && !item.unit_id && !fromWallet.has(item.product_id)) {
@@ -1486,27 +1543,55 @@ router.post('/:id/refund', requireAuth, requirePermission('refunds'), (req, res)
           movePartsStock({
             branchId: order.branch_id,
             parts,
-            quantity: item.quantity,
+            quantity: back,
             sign: 1,
           });
+          for (const c of parts) {
+            logStockMovement({
+              productId: c.productId,
+              userId: req.user.id,
+              delta: (Number(c.quantity) || 0) * back,
+              reason: 'refund',
+              note: `${order.order_number} · ${item.name}`,
+              branchId: order.branch_id,
+            });
+          }
         } else {
-          moveStock({ branchId: order.branch_id, productId: item.product_id, delta: item.quantity });
+          moveStock({ branchId: order.branch_id, productId: item.product_id, delta: back });
+          logStockMovement({
+            productId: item.product_id,
+            userId: req.user.id,
+            delta: back,
+            reason: 'refund',
+            note: order.order_number,
+            branchId: order.branch_id,
+          });
         }
       }
     }
-    returnUnitsOfOrder(order.id);
+    /* Each handset back on the shelf it was sold from, written down like the rest. */
+    for (const u of returnUnitsOfOrder(order.id)) {
+      logStockMovement({
+        productId: u.product_id,
+        userId: req.user.id,
+        delta: 1,
+        reason: 'refund',
+        note: order.order_number,
+        branchId: u.branch_id ?? order.branch_id,
+      });
+    }
     refundWallets(order.id, req.user.id);
     db.prepare("UPDATE orders SET status = 'refunded' WHERE id = ?").run(order.id);
     // Everything is back, so every line says so — otherwise a voided sale still
     // offers its lines for return one at a time.
     db.prepare('UPDATE order_items SET returned_qty = quantity WHERE order_id = ?').run(order.id);
 
-    if (order.payment_method === 'account' && order.customer_id) {
+    if (order.payment_method === 'account' && order.customer_id && refundable > 0) {
       addEntry({
         partyType: 'customer',
         partyId: order.customer_id,
         kind: 'refund',
-        amountUsd: -order.total,
+        amountUsd: -refundable,
         orderId: order.id,
         note: `Refund of ${order.order_number}`,
         userId: req.user.id,
@@ -1550,6 +1635,8 @@ router.post('/:id/refund', requireAuth, requirePermission('refunds'), (req, res)
     postRefund({
       order,
       items: itemsOfOrder(order.id),
+      /* Only what is still owed: the line returns before the void paid their share already. */
+      amount: alreadyRefunded > 0 ? refundable : null,
       tillAccountId: till,
       userId: req.user.id,
     });
@@ -1557,11 +1644,11 @@ router.post('/:id/refund', requireAuth, requirePermission('refunds'), (req, res)
     // Refunding a cash sale hands money back across the counter — the sale's
     // total, in one currency, not the tender turned inside out. Unless the
     // tender itself was the mistake: then it is exactly that, see tenderUndone.
-    if (order.payment_method === 'cash' && (order.total > 0 || undoTender)) {
+    if (order.payment_method === 'cash' && (refundable > 0 || undoTender)) {
       recordMovement({
         accountId: till,
         kind: 'refund',
-        ...(undoTender ? tenderUndone(order) : refundLegs(order, order.total, refundCurrencyFrom(req.body))),
+        ...(undoTender ? tenderUndone(order) : refundLegs(order, refundable, refundCurrencyFrom(req.body))),
         orderId: order.id,
         reason: 'refund',
         note: undoTender
@@ -1581,7 +1668,7 @@ router.post('/:id/refund', requireAuth, requirePermission('refunds'), (req, res)
     'refund',
     refundText({
       orderNumber: order.order_number,
-      total: order.total,
+      total: refundable,
       user: req.user.name,
       branchId: order.branch_id,
       reason: req.body?.reason || null,
@@ -1650,9 +1737,20 @@ router.post('/:id/return-line', requireAuth, requirePermission('refunds'), (req,
       )
       .get(order.id, item.product_id);
 
+    const returnNote = `${order.order_number} · ${returning} returned`;
     if (item.unit_id) {
       // A handset is one line of one, so returning the line returns that phone.
-      returnOneUnit(item.unit_id);
+      const unit = returnOneUnit(item.unit_id);
+      if (unit) {
+        logStockMovement({
+          productId: unit.product_id,
+          userId: req.user.id,
+          delta: 1,
+          reason: 'refund',
+          note: returnNote,
+          branchId: unit.branch_id ?? order.branch_id,
+        });
+      }
     } else if (fromWallet) {
       refundWalletLine({
         orderId: order.id,
@@ -1667,8 +1765,26 @@ router.post('/:id/return-line', requireAuth, requirePermission('refunds'), (req,
       const parts = partsUsedOn(item.id, item.product_id);
       if (parts.length) {
         movePartsStock({ branchId: order.branch_id, parts, quantity: returning, sign: 1 });
+        for (const c of parts) {
+          logStockMovement({
+            productId: c.productId,
+            userId: req.user.id,
+            delta: (Number(c.quantity) || 0) * returning,
+            reason: 'refund',
+            note: `${returnNote} · ${item.name}`,
+            branchId: order.branch_id,
+          });
+        }
       } else {
         moveStock({ branchId: order.branch_id, productId: item.product_id, delta: returning });
+        logStockMovement({
+          productId: item.product_id,
+          userId: req.user.id,
+          delta: returning,
+          reason: 'refund',
+          note: returnNote,
+          branchId: order.branch_id,
+        });
       }
     }
 
@@ -1797,6 +1913,14 @@ function undoReturnsOnLine({ order, item, userId, branchId, atRegister = false }
       `UPDATE product_units SET status = 'sold', sold_order_id = ?, sold_at = datetime('now') WHERE id = ?`,
     ).run(order.id, unit.id);
     syncStockFromUnits(unit.product_id);
+    logStockMovement({
+      productId: unit.product_id,
+      userId,
+      delta: -1,
+      reason: 'sale',
+      note: `${order.order_number} · return undone`,
+      branchId: unit.branch_id ?? order.branch_id,
+    });
   } else if (fromWallet) {
     /* Spend the card's credit again: every refund movement this line put
        back, turned over. */
@@ -1814,11 +1938,30 @@ function undoReturnsOnLine({ order, item, userId, branchId, atRegister = false }
     }
   } else if (item.product_id) {
     const parts = partsUsedOn(item.id, item.product_id);
+    const undoNote = `${order.order_number} · return undone`;
     if (parts.length) {
       movePartsStock({ branchId: order.branch_id, parts, quantity: back, sign: -1 });
+      for (const c of parts) {
+        logStockMovement({
+          productId: c.productId,
+          userId,
+          delta: -(Number(c.quantity) || 0) * back,
+          reason: 'sale',
+          note: `${undoNote} · ${item.name}`,
+          branchId: order.branch_id,
+        });
+      }
     } else {
       // Throws if the shelf would go below zero: the returned goods were sold on.
       moveStock({ branchId: order.branch_id, productId: item.product_id, delta: -back });
+      logStockMovement({
+        productId: item.product_id,
+        userId,
+        delta: -back,
+        reason: 'sale',
+        note: undoNote,
+        branchId: order.branch_id,
+      });
     }
   }
 

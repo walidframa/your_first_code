@@ -28,8 +28,9 @@
  * word in the history. Those shelves have to be counted again.
  */
 import { db, transaction } from '../db.js';
-import { clearStockEverywhere, mainBranchId, moveStock, setStock } from './stock.js';
+import { clearStockEverywhere, mainBranchId, moveStock, setStock, stockAt } from './stock.js';
 import { AVAILABLE_STATUSES } from './units.js';
+import { setSetting } from './settings.js';
 
 const branchNames = () => new Map(db.prepare('SELECT id, name FROM branches').all().map((b) => [b.id, b.name]));
 
@@ -254,6 +255,7 @@ export function stockCheck() {
   const closed = stockAtClosedBranches();
   const noShelf = noShelfStock();
   const imports = zeroingImports();
+  const gaps = ledgerGaps();
   return {
     mirror,
     units,
@@ -261,12 +263,15 @@ export function stockCheck() {
     closed,
     noShelf,
     imports,
+    gaps,
+    ledgerSince: ledgerSince(),
     clean:
       mirror.length === 0 &&
       units.length === 0 &&
       negative.length === 0 &&
       closed.length === 0 &&
       noShelf.length === 0 &&
+      gaps.length === 0 &&
       imports.every((i) => i.restorable === 0),
   };
 }
@@ -309,6 +314,144 @@ export function repairStock(userId = null, { note = 'Recounted from the handsets
 
     return { units: units.length, noShelf: noShelf.length, mirror: mirror.length };
   })();
+}
+
+/* ------------------------------------------------------------- the ledger */
+
+/**
+ * Since when the history has been complete.
+ *
+ * Every movement a shelf can make is now written into `stock_adjustments`
+ * with the figure the shelf stood at afterwards — sales and refunds at the
+ * register included, which until this build left no line at all. From that
+ * moment on the rows at one shelf chain: each one's resulting figure is the
+ * previous one's plus its own delta, and the last one's is what the shelf
+ * says now. A break in the chain is a change nobody recorded.
+ *
+ * Before that moment the chain is full of holes by construction (every sale
+ * is one), so the check starts here. Set once, at the first start of a build
+ * that writes the sales, and never moved.
+ */
+export function ledgerSince() {
+  return db.prepare("SELECT value FROM settings WHERE key = 'stock_ledger_since'").get()?.value ?? null;
+}
+
+export function startLedger() {
+  if (ledgerSince()) return ledgerSince();
+  const now = db.prepare("SELECT datetime('now') AS now").get().now;
+  setSetting('stock_ledger_since', now, null);
+  return now;
+}
+
+/**
+ * Shelves that changed with nothing recorded.
+ *
+ * Loose products only: a serialised shelf is recounted from its handsets, and
+ * `unitDrift` is the check for those. For every other product, at every
+ * branch, the rows since `ledgerSince` are walked oldest first:
+ *
+ *   - two rows in a row must agree — the later one's `resulting_stock` is the
+ *     earlier one's plus the later one's `delta`; anything else means the
+ *     shelf moved between them by a difference nobody wrote down;
+ *   - the last row must agree with the shelf as it stands now.
+ *
+ * A row written by `acceptLedgerGap` ends the matter: somebody has counted,
+ * corrected and said "yes, that is what happened", so nothing before it is
+ * reported again. The list is what is still unexplained, each entry with the
+ * window it happened in and the size of it, so the shelf can be counted.
+ */
+export function ledgerGaps() {
+  const since = ledgerSince();
+  if (!since) return [];
+  const main = mainBranchId();
+  const names = branchNames();
+
+  const rows = db
+    .prepare(
+      `SELECT a.id, a.product_id, COALESCE(a.branch_id, ?) AS branch_id, a.delta, a.resulting_stock,
+              a.reason, a.created_at, p.name, p.sku
+         FROM stock_adjustments a
+         JOIN products p ON p.id = a.product_id
+        WHERE a.created_at >= ?
+          AND p.tracks_units = 0 AND p.wallet_id IS NULL AND p.is_service = 0
+        ORDER BY a.product_id, COALESCE(a.branch_id, ?), a.created_at, a.id`,
+    )
+    .all(main, since, main);
+
+  const out = [];
+  let group = null;
+  let prev = null;
+  let found = [];
+
+  const finish = () => {
+    if (!group) return;
+    const shelf = stockAt(group.branch_id, group.product_id);
+    if (prev && shelf !== prev.resulting_stock) {
+      found.push({ from: prev.created_at, to: null, difference: shelf - prev.resulting_stock });
+    }
+    for (const gap of found) {
+      out.push({
+        id: `${group.product_id}:${group.branch_id}:${gap.from}`,
+        product_id: group.product_id,
+        name: group.name,
+        sku: group.sku,
+        branch_id: group.branch_id,
+        branch_name: names.get(group.branch_id) ?? null,
+        shelf,
+        ...gap,
+      });
+    }
+  };
+
+  for (const row of rows) {
+    if (!group || group.product_id !== row.product_id || group.branch_id !== row.branch_id) {
+      finish();
+      group = row;
+      prev = null;
+      found = [];
+    }
+    if (row.reason === 'reconciled') {
+      /* Everything before this was looked at and accepted. */
+      found = [];
+    } else if (prev && row.resulting_stock !== prev.resulting_stock + row.delta) {
+      found.push({
+        from: prev.created_at,
+        to: row.created_at,
+        difference: row.resulting_stock - row.delta - prev.resulting_stock,
+      });
+    }
+    prev = row;
+  }
+  finish();
+
+  return out.sort((a, b) => a.name.localeCompare(b.name) || a.branch_id - b.branch_id || String(a.from).localeCompare(String(b.from)));
+}
+
+/**
+ * Say that a shelf's unexplained difference has been looked at.
+ *
+ * Writes a line that moves nothing — delta nought, the shelf as it stands —
+ * and names the difference it closes, so the history shows that somebody
+ * counted and decided rather than that the figure quietly became right. The
+ * next check starts from here for this shelf.
+ */
+export function acceptLedgerGap({ productId, branchId, userId = null, note = null }) {
+  const branch = branchId ?? mainBranchId();
+  const open = ledgerGaps().filter((g) => g.product_id === Number(productId) && g.branch_id === Number(branch));
+  if (open.length === 0) throw new Error('Nothing is unexplained on that shelf');
+  const total = open.reduce((sum, g) => sum + g.difference, 0);
+  const shelf = stockAt(branch, productId);
+  const said = String(note ?? '').trim();
+  logMovement(
+    productId,
+    userId,
+    0,
+    shelf,
+    'reconciled',
+    `${total > 0 ? '+' : ''}${total} with nothing recorded, accepted at ${shelf}${said ? ` — ${said}` : ''}`,
+    branch,
+  );
+  return { productId: Number(productId), branchId: branch, accepted: total, shelf };
 }
 
 /**

@@ -134,9 +134,19 @@ function ProductModal({ product, categories, allProducts, onClose, onSaved, onCa
    * box goes back to the server only if it was touched and differs from what
    * it was loaded with. Everything else on the form is saved as before.
    */
-  const { branch: standingAt, total: branchCount } = useBranch();
+  const { branch: standingAt, total: branchCount, viewingAll } = useBranch();
   const stockTouched = useRef(false);
   const [loadedStock, setLoadedStock] = useState(product ? product.stock : null);
+  /*
+   * Each branch's own count, for when the app is on "All branches". The box
+   * then shows the company total, and a figure typed over a total landed on
+   * one shop's shelf — the owner reading "10" across two branches, typing 9
+   * after a sale, and setting the main shop to nine when it held six. With the
+   * whole company on screen the box is read-only and says what each shelf
+   * holds; a count is typed standing at the branch it is a count of.
+   */
+  const [shelves, setShelves] = useState([]);
+  const stockLocked = Boolean(product) && viewingAll && branchCount > 1;
   useEffect(() => {
     if (!product?.id) return undefined;
     let cancelled = false;
@@ -146,6 +156,7 @@ function ProductModal({ product, categories, allProducts, onClose, onSaved, onCa
         if (cancelled) return;
         const here = res.data.product.stock;
         setLoadedStock(here);
+        setShelves(res.data.branches || []);
         if (!stockTouched.current) setForm((f) => ({ ...f, stock: here }));
       })
       .catch(() => {
@@ -286,7 +297,7 @@ function ProductModal({ product, categories, allProducts, onClose, onSaved, onCa
      */
     const stockTyped =
       !product || (stockTouched.current && Number(form.stock) !== Number(loadedStock));
-    if (product && !stockTyped && !form.is_service) delete payload.stock;
+    if (product && (!stockTyped || stockLocked) && !form.is_service) delete payload.stock;
     try {
       const res = product
         ? (await api.put(`/products/${product.id}`, payload)).data
@@ -416,20 +427,22 @@ function ProductModal({ product, categories, allProducts, onClose, onSaved, onCa
             label="Stock on hand"
             type="number"
             step="1"
-            value={form.tracks_units || form.is_service ? '' : form.stock}
+            value={form.tracks_units || form.is_service || stockLocked ? '' : form.stock}
             onChange={(e) => {
               stockTouched.current = true;
               set('stock')(e);
             }}
-            disabled={form.tracks_units || form.is_service}
+            disabled={form.tracks_units || form.is_service || stockLocked}
             hint={
               form.is_service
                 ? 'A service has no shelf'
                 : form.tracks_units
                   ? 'Counted from the handsets booked in'
-                  : branchCount > 1
-                    ? `The shelf at ${standingAt?.name || 'this branch'}`
-                    : undefined
+                  : stockLocked
+                    ? `${shelves.map((b) => `${b.branch_name} ${b.stock}`).join(' · ') || 'Looking at all branches'} — switch to a branch to set its count`
+                    : branchCount > 1
+                      ? `The shelf at ${standingAt?.name || 'this branch'}`
+                      : undefined
             }
           />
           <Input
