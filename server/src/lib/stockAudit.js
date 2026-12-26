@@ -31,6 +31,7 @@ import { db, transaction } from '../db.js';
 import { clearStockEverywhere, mainBranchId, moveStock, setStock, stockAt } from './stock.js';
 import { AVAILABLE_STATUSES } from './units.js';
 import { setSetting } from './settings.js';
+import { historyGaps, isSettlement, ledgerSince, shelfVerdict } from './shelfLedger.js';
 
 const branchNames = () => new Map(db.prepare('SELECT id, name FROM branches').all().map((b) => [b.id, b.name]));
 
@@ -255,7 +256,21 @@ export function stockCheck() {
   const closed = stockAtClosedBranches();
   const noShelf = noShelfStock();
   const imports = zeroingImports();
-  const gaps = ledgerGaps();
+  const windows = ledgerGaps();
+  const history = historyGaps();
+  /*
+   * One shelf, one line. The finer check pins a difference to a window
+   * between two lines; the whole-history check says how much since the last
+   * count. Where both name the same shelf the window goes onto the history
+   * line, so the owner reads one finding rather than the same shelf twice.
+   */
+  const covered = new Set(history.map((h) => `${h.product_id}:${h.branch_id}`));
+  for (const h of history) {
+    h.windows = windows
+      .filter((g) => g.product_id === h.product_id && g.branch_id === h.branch_id)
+      .map((g) => ({ from: g.from, to: g.to, difference: g.difference }));
+  }
+  const gaps = windows.filter((g) => !covered.has(`${g.product_id}:${g.branch_id}`));
   return {
     mirror,
     units,
@@ -264,6 +279,7 @@ export function stockCheck() {
     noShelf,
     imports,
     gaps,
+    history,
     ledgerSince: ledgerSince(),
     clean:
       mirror.length === 0 &&
@@ -272,6 +288,7 @@ export function stockCheck() {
       closed.length === 0 &&
       noShelf.length === 0 &&
       gaps.length === 0 &&
+      history.length === 0 &&
       imports.every((i) => i.restorable === 0),
   };
 }
@@ -332,9 +349,7 @@ export function repairStock(userId = null, { note = 'Recounted from the handsets
  * is one), so the check starts here. Set once, at the first start of a build
  * that writes the sales, and never moved.
  */
-export function ledgerSince() {
-  return db.prepare("SELECT value FROM settings WHERE key = 'stock_ledger_since'").get()?.value ?? null;
-}
+export { ledgerSince, historyGaps };
 
 export function startLedger() {
   if (ledgerSince()) return ledgerSince();
@@ -369,7 +384,7 @@ export function ledgerGaps() {
   const rows = db
     .prepare(
       `SELECT a.id, a.product_id, COALESCE(a.branch_id, ?) AS branch_id, a.delta, a.resulting_stock,
-              a.reason, a.created_at, p.name, p.sku
+              a.reason, a.note, a.created_at, p.name, p.sku
          FROM stock_adjustments a
          JOIN products p ON p.id = a.product_id
         WHERE a.created_at >= ?
@@ -410,8 +425,8 @@ export function ledgerGaps() {
       prev = null;
       found = [];
     }
-    if (row.reason === 'reconciled') {
-      /* Everything before this was looked at and accepted. */
+    if (isSettlement(row.reason, row.note)) {
+      /* Everything before this was looked at: counted, set, or accepted. */
       found = [];
     } else if (prev && row.resulting_stock !== prev.resulting_stock + row.delta) {
       found.push({
@@ -437,9 +452,15 @@ export function ledgerGaps() {
  */
 export function acceptLedgerGap({ productId, branchId, userId = null, note = null }) {
   const branch = branchId ?? mainBranchId();
+  /*
+   * The whole of what the written history cannot explain since the last
+   * settlement — which includes whatever the finer check pinned to a window.
+   * Failing that, the windows alone.
+   */
+  const whole = shelfVerdict(productId).find((v) => (v.branch_id ?? mainBranchId()) === Number(branch));
   const open = ledgerGaps().filter((g) => g.product_id === Number(productId) && g.branch_id === Number(branch));
-  if (open.length === 0) throw new Error('Nothing is unexplained on that shelf');
-  const total = open.reduce((sum, g) => sum + g.difference, 0);
+  if (!(whole && whole.unexplained !== 0) && open.length === 0) throw new Error('Nothing is unexplained on that shelf');
+  const total = whole && whole.unexplained !== 0 ? whole.unexplained : open.reduce((sum, g) => sum + g.difference, 0);
   const shelf = stockAt(branch, productId);
   const said = String(note ?? '').trim();
   logMovement(

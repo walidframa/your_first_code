@@ -92,6 +92,17 @@ if (starter) {
     });
   }
 
+  /*
+   * Each opening figure written down as the line it is, so a seeded shelf's
+   * history starts from nothing the way a real one does — the stock check
+   * works every shelf back to its first line, and a shelf that simply began
+   * at a hundred would read as a hundred nobody can account for.
+   */
+  db.prepare(
+    `INSERT INTO stock_adjustments (product_id, user_id, delta, resulting_stock, reason, note, branch_id)
+     SELECT id, NULL, stock, stock, 'count_correction', 'Opening stock', NULL FROM products WHERE stock > 0`,
+  ).run();
+
   console.log(`Seeded ${categories.length} categories and ${products.length} products`);
 } else {
   console.log('Categories already exist, skipping product seed');

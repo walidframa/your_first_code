@@ -295,8 +295,13 @@ test('applying moves each shelf by the difference found, logs it, and leaves han
   const ofCount = (m) => m.reason === 'count_correction' && m.note?.includes(count.reference);
   const bankMoves = (await req('GET', `/inventory/movements?productId=${powerbank.id}&limit=5`)).json.movements;
   assert.equal(bankMoves.filter(ofCount).length, 1);
+  /* Counted and found right is written down too, moving nothing: it is the
+     point the shelf's history is settled at (see lib/shelfLedger.js). */
   const plugMoves = (await req('GET', `/inventory/movements?productId=${plug.id}&limit=5`)).json.movements;
-  assert.equal(plugMoves.filter(ofCount).length, 0, 'nothing to correct, nothing logged');
+  const plugLines = plugMoves.filter(ofCount);
+  assert.equal(plugLines.length, 1, 'nothing to correct, but the count is on record');
+  assert.equal(plugLines[0].delta, 0);
+  assert.match(plugLines[0].note, /counted, no difference/);
 });
 
 test('an applied count is closed: no more lines, no second apply, no cancel', async () => {

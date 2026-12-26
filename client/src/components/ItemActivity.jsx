@@ -1,5 +1,19 @@
 import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, History, Tag, TrendingDown, TrendingUp } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowLeftRight,
+  ArrowUp,
+  CheckCircle2,
+  ClipboardCheck,
+  FileText,
+  History,
+  Pencil,
+  Tag,
+  TrendingDown,
+  TrendingUp,
+  XCircle,
+} from 'lucide-react';
 import api from '../api';
 import { Badge, Modal, Skeleton, cx, money } from './ui';
 import Receipt from './Receipt';
@@ -17,7 +31,29 @@ const KINDS = {
   cost: { label: 'Cost', tone: 'text-violet-600', icon: Tag },
   /* Sent back to a supplier on a purchase return. */
   returned: { label: 'Sent back', tone: 'text-orange-600', icon: ArrowDown },
+  transfer: { label: 'Transfer', tone: 'text-sky-600', icon: ArrowLeftRight },
+  count: { label: 'Counted', tone: 'text-slate-600', icon: ClipboardCheck },
+  edit: { label: 'Edited', tone: 'text-slate-500', icon: Pencil },
+  cancel: { label: 'Cancelled', tone: 'text-slate-500', icon: XCircle },
+  /* A quotation or order that named the product without moving it. */
+  paper: { label: 'Paper', tone: 'text-slate-400', icon: FileText },
+  accepted: { label: 'Accepted', tone: 'text-emerald-700', icon: CheckCircle2 },
+  /* The shelf and the lines disagree, and nothing written says why. */
+  unexplained: { label: 'Unexplained', tone: 'text-amber-700', icon: AlertTriangle },
 };
+
+/**
+ * What the title says the product holds.
+ *
+ * One branch: the figure. More: each shelf by name and the total after them,
+ * because "39 in stock" over a count that says 32 reads as the app
+ * contradicting itself when the 39 is the company and the 32 is this shop.
+ */
+function holdings(product, shelves) {
+  const named = (shelves || []).filter((s) => s.branch_name && (s.stock !== 0 || s.is_main));
+  if (named.length < 2) return `${product.stock} in stock`;
+  return `${named.map((s) => `${s.stock} at ${s.branch_name}`).join(' · ')} · ${product.stock} in all`;
+}
 
 /**
  * One product's life: what was bought, what was sold, what was corrected, and
@@ -55,7 +91,7 @@ export default function ItemActivity({ productId, onClose, onOpenDocument, onOpe
     );
   }
 
-  const { product, activity, costHistory, sales } = data;
+  const { product, activity, costHistory, sales, shelves } = data;
   /*
    * How far the cost has travelled: from what it was before the earliest
    * recorded change, to what it is now. A single change is still a change —
@@ -74,7 +110,7 @@ export default function ItemActivity({ productId, onClose, onOpenDocument, onOpe
       open
       onClose={onClose}
       title={product.name}
-      subtitle={`${product.sku} · ${product.stock} in stock`}
+      subtitle={`${product.sku} · ${holdings(product, shelves)}`}
       size="lg"
     >
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -210,9 +246,11 @@ export default function ItemActivity({ productId, onClose, onOpenDocument, onOpe
                  */
                 const isSale = /^ORD-/.test(a.reference || '');
                 const opens = a.orderId || isSale ? 'sale' : a.documentId || a.reference ? 'document' : null;
+                const odd = a.kind === 'unexplained';
                 return (
                   <tr
                     key={`${a.kind}-${a.at}-${i}`}
+                    data-activity-kind={a.kind}
                     onClick={
                       opens === 'sale'
                         ? () =>
@@ -224,7 +262,7 @@ export default function ItemActivity({ productId, onClose, onOpenDocument, onOpe
                           : undefined
                     }
                     title={opens ? `Open ${a.reference}` : undefined}
-                    className={cx(opens && 'cursor-pointer transition hover:bg-slate-50')}
+                    className={cx(opens && 'cursor-pointer transition hover:bg-slate-50', odd && 'bg-amber-50')}
                   >
                     <td className="w-24 px-3 py-1.5 text-xs whitespace-nowrap text-slate-400">
                       {onDate(a.at)}
@@ -246,6 +284,11 @@ export default function ItemActivity({ productId, onClose, onOpenDocument, onOpe
                       )}
                       {a.detail}
                       {a.who && <span className="ml-1 text-xs text-slate-400">{a.who}</span>}
+                      {a.undated && (
+                        <span className="ml-1 text-xs text-slate-400" title="The receipt does not say when this came back">
+                          (date not recorded)
+                        </span>
+                      )}
                     </td>
                     <td className="px-2 py-1.5 text-xs">
                       <span className={opens ? 'font-medium text-brand-700 underline' : 'text-slate-400'}>
@@ -255,12 +298,23 @@ export default function ItemActivity({ productId, onClose, onOpenDocument, onOpe
                     <td className="tnum w-20 px-3 py-1.5 text-right">
                       {a.kind === 'cost' ? (
                         <span className="text-violet-700">{money(a.cost)}</span>
+                      ) : a.quantity === null || a.quantity === undefined ? (
+                        ''
                       ) : (
-                        <span className={a.quantity < 0 ? 'text-red-600' : 'text-slate-700'}>
+                        <span className={cx(a.quantity < 0 ? 'text-red-600' : 'text-slate-700', odd && 'font-semibold text-amber-700')}>
                           {a.quantity > 0 ? '+' : ''}
                           {a.quantity}
                         </span>
                       )}
+                    </td>
+                    {/*
+                      * What the shelf stood at once the line had happened, worked
+                      * back from today's figure — so the column reads as a
+                      * ledger, and "why does it say seven" is answered by the
+                      * line where it became seven.
+                      */}
+                    <td className="tnum w-16 px-3 py-1.5 text-right text-xs text-slate-400" data-activity-after>
+                      {a.after === null || a.after === undefined ? '' : `→ ${a.after}`}
                     </td>
                   </tr>
                 );
@@ -271,8 +325,9 @@ export default function ItemActivity({ productId, onClose, onOpenDocument, onOpe
       )}
 
       <p className="mt-3 text-xs text-slate-400">
-        <Badge tone="neutral">note</Badge> Stock movements a sale or document already explains are shown
-        once, under that sale or document. Press a row with a number on it to open the paper behind it.
+        <Badge tone="neutral">note</Badge> Every movement is listed once, with the shelf after it worked back
+        from today's figure — so the oldest line should start from nothing, and a shelf the lines cannot
+        account for says so in a line of its own. Press a row with a number on it to open the paper behind it.
       </p>
 
       {/* Over the list it came from, with its own print button and paper. */}
