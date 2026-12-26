@@ -399,7 +399,16 @@ export function applyCount(id, userId, { note = null } = {}) {
       const now = stockAt(count.branch_id, line.product_id);
       const delta = Math.max(wanted, -now);
       db.prepare('UPDATE stock_count_lines SET applied_delta = ? WHERE id = ?').run(delta, line.id);
-      if (delta === 0) continue;
+      if (delta === 0) {
+        /*
+         * Counted and found right is still a count. Written down with nought
+         * moved, it is the point the shelf's history is settled at: whatever
+         * the lines before it could not explain, somebody has now stood in
+         * front of the shelf and said what it holds (see lib/shelfLedger.js).
+         */
+        write.run(line.product_id, userId, 0, now, `Stock count ${count.reference} — counted, no difference`, count.branch_id);
+        continue;
+      }
       const resulting = moveStock({ branchId: count.branch_id, productId: line.product_id, delta });
       const why = [`Stock count ${count.reference}`, line.note, delta !== wanted ? `stopped at zero (count said ${wanted})` : null]
         .filter(Boolean)

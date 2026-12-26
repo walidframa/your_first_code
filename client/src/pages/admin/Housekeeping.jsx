@@ -275,6 +275,40 @@ function StockCheck({ toast }) {
             render={shelf}
           />
           <Finding
+            title="Shelves whose written history does not add up"
+            rows={report.history || []}
+            note={
+              'Adding up every line written for the shelf — deliveries, sales, transfers, counts, corrections — since it ' +
+              'was last counted or set gives a different figure from the one on record. Until this update the register ' +
+              'wrote no stock lines, so a difference here can be old. Count the shelf: a stock count settles it, whether ' +
+              'or not it finds a difference. Or press Accept to take the figure on record as right.'
+            }
+            render={(r) => (
+              <span className="flex items-center gap-2" data-history-gap={`${r.product_id}:${r.branch_id}`}>
+                <span className="min-w-0 flex-1 truncate text-slate-800">{r.name}</span>
+                <span className="shrink-0 font-mono text-xs text-slate-400">{r.sku}</span>
+                {r.branch_name && <span className="shrink-0 text-xs text-slate-500">{r.branch_name}</span>}
+                <span className="tnum shrink-0 text-xs text-slate-600">
+                  lines say {r.expected}, record says {r.shelf} ({r.difference > 0 ? '+' : ''}
+                  {r.difference})
+                  {r.windows?.length
+                    ? ` — between ${when(r.windows[0].from)} and ${r.windows[0].to ? when(r.windows[0].to) : 'now'}`
+                    : r.since
+                      ? ` since ${when(r.since)}`
+                      : ''}
+                </span>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={accepting === `${r.product_id}:${r.branch_id}`}
+                  onClick={() => accept(r)}
+                >
+                  Accept
+                </Button>
+              </span>
+            )}
+          />
+          <Finding
             title="Shelves that changed with nothing recorded"
             rows={report.gaps || []}
             note={

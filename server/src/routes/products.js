@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { db, transaction } from '../db.js';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
-import { activityFor, costHistoryFor, recordCostChange, salesSummaryFor } from '../lib/costHistory.js';
+import { costHistoryFor, productLedger, recordCostChange, salesSummaryFor } from '../lib/costHistory.js';
 import { averageCostMap, costingFor, lastCostMap } from '../lib/costing.js';
 import { barcodeMap, barcodesFor, barcodesFromBody, generateBarcode, setBarcodes } from '../lib/barcodes.js';
 import { clearStockEverywhere, setStock, stockAt, stockByBranch, stockMap, stockByBranchMap } from '../lib/stock.js';
@@ -1161,9 +1161,12 @@ router.get('/:id/activity', requireAuth, requirePermission('catalogue'), (req, r
   const product = db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id);
   if (!product) return res.status(404).json({ error: 'Product not found' });
 
+  const ledger = productLedger(product.id, req.query.limit);
   res.json({
     product,
-    activity: activityFor(product.id, req.query.limit),
+    activity: ledger.activity,
+    /* What each branch holds, and what its written history cannot account for. */
+    shelves: ledger.shelves,
     /*
      * What the shelf cost across every delivery, beside the list of the
      * deliveries themselves. "$10 then $9" is on the lines; "so $9.33 the

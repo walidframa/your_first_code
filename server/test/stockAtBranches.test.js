@@ -441,9 +441,14 @@ test('a shelf that changed with nothing recorded is named, with the window and t
   raw.prepare('UPDATE products SET stock = (SELECT SUM(stock) FROM branch_stock WHERE product_id = ?) WHERE id = ?').run(p.id, p.id);
   raw.close();
 
+  /* Named once, on the history line, with the window the finer check found. */
+  const named = (c) => {
+    const h = c.history.find((x) => x.product_id === p.id);
+    return h && { ...h, to: h.windows[0]?.to ?? null, from: h.windows[0]?.from ?? null };
+  };
   let check = (await req('GET', '/inventory/check')).json;
-  let gap = check.gaps.find((g) => g.product_id === p.id);
-  assert.ok(gap, `the shelf is named: ${JSON.stringify(check.gaps)}`);
+  let gap = named(check);
+  assert.ok(gap, `the shelf is named: ${JSON.stringify(check.history)}`);
   assert.equal(gap.branch_id, ash.id);
   assert.equal(gap.branch_name, 'Ashrafieh');
   assert.equal(gap.difference, -2, 'by how much');
@@ -455,7 +460,7 @@ test('a shelf that changed with nothing recorded is named, with the window and t
      own line — but the two that vanished before it are still unexplained. */
   ok(await req('POST', '/inventory/adjust', { productId: p.id, delta: -1, reason: 'damaged' }, ash.id));
   check = (await req('GET', '/inventory/check')).json;
-  gap = check.gaps.find((g) => g.product_id === p.id);
+  gap = named(check);
   assert.ok(gap, 'still reported');
   assert.equal(gap.difference, -2);
   assert.ok(gap.to, 'now pinned between the sale and the correction');
@@ -477,4 +482,128 @@ test('a shelf that changed with nothing recorded is named, with the window and t
   assert.ok(!check.gaps.some((g) => g.product_id === p.id));
   const again = await req('POST', '/inventory/check/accept-gap', { productId: p.id, branchId: ash.id });
   assert.equal(again.status, 400, 'nothing to accept when everything is explained');
+});
+
+/* ------------------------------------------------- the shelf, worked back */
+
+const feedOf = async (productId) => ok(await req('GET', `/products/${productId}/activity`, null, main.id));
+
+test('the product’s history carries the figure after every line, and starts from nothing when everything was written down', async () => {
+  const p = await makeProduct(10, ash.id);
+  const sale = ok(
+    await req('POST', '/orders', { items: [{ productId: p.id, quantity: 4 }], paymentMethod: 'card' }, ash.id),
+    201,
+  ).order;
+  const detail = ok(await req('GET', `/orders/${sale.id}`, null, ash.id));
+  ok(await req('POST', `/orders/${sale.id}/return-line`, { itemId: detail.items[0].id, quantity: 1 }, ash.id));
+  const t = ok(
+    await req('POST', '/stock-transfers', { toBranchId: main.id, items: [{ productId: p.id, quantity: 2 }] }, ash.id),
+    201,
+  ).transfer;
+  ok(await req('POST', `/stock-transfers/${t.id}/receive`, null, main.id));
+  await expectShelves(p.sku, { main: 2, ash: 5 }, 'before reading the history');
+
+  const { activity, shelves } = await feedOf(p.id);
+  const atAsh = activity.filter((a) => a.branch === 'Ashrafieh' && a.kind !== 'cost');
+  const figures = atAsh.map((a) => [a.kind, a.quantity, a.after]);
+  assert.deepEqual(
+    figures,
+    [
+      ['transfer', -2, 5],
+      ['refund', 1, 7],
+      ['sale', -4, 6],
+      ['count', 10, 10],
+    ],
+    `newest first, each with the shelf after it: ${JSON.stringify(figures)}`,
+  );
+  const atMain = activity.filter((a) => a.branch === 'Main branch' && a.kind !== 'cost');
+  assert.deepEqual(atMain.map((a) => [a.kind, a.quantity, a.after]), [['transfer', 2, 2]]);
+  assert.ok(!activity.some((a) => a.kind === 'unexplained'), 'nothing is unexplained');
+  const ashShelf = shelves.find((s) => s.branch_name === 'Ashrafieh');
+  assert.equal(ashShelf.stock, 5);
+  assert.equal(ashShelf.unexplained, 0);
+  assert.equal(shelves.find((s) => s.branch_name === 'Main branch').unexplained, 0);
+
+  /* An invoice edited from two to three is one line saying one more went, not "+2, −3". */
+  const inv = ok(
+    await req(
+      'POST',
+      '/documents',
+      { docType: 'sales_invoice', partyId: customer.id, items: [{ productId: p.id, quantity: 2, price: 9 }] },
+      ash.id,
+    ),
+    201,
+  ).document;
+  ok(await req('POST', `/documents/${inv.id}/confirm`, null, ash.id));
+  ok(
+    await req(
+      'PUT',
+      `/documents/${inv.id}`,
+      { partyId: customer.id, items: [{ productId: p.id, quantity: 3, price: 9 }] },
+      ash.id,
+    ),
+  );
+  await expectShelves(p.sku, { main: 2, ash: 2 }, 'three invoiced in all');
+  const after = (await feedOf(p.id)).activity.filter((a) => a.branch === 'Ashrafieh' && a.kind !== 'cost');
+  const edits = after.filter((a) => a.kind === 'edit');
+  assert.equal(edits.length, 1, `one edit line: ${JSON.stringify(after.map((a) => [a.kind, a.quantity]))}`);
+  assert.equal(edits[0].quantity, -1);
+  assert.equal(edits[0].after, 2);
+  assert.equal(edits[0].reference, inv.doc_number, 'and it opens the invoice');
+  const invoiced = after.find((a) => a.kind === 'invoice');
+  assert.equal(invoiced.quantity, -2, 'the confirmation line says what it moved at the time');
+  assert.equal(invoiced.after, 3);
+  assert.equal(invoiced.who, 'Rami Haddad');
+});
+
+test('a shelf the lines cannot account for is named on the product and in the stock check, and a count settles it', async () => {
+  const p = await makeProduct(9, ash.id);
+  assert.ok(!(await req('GET', '/inventory/check')).json.history.some((h) => h.product_id === p.id));
+
+  const raw = new DatabaseSync(dbPath);
+  raw.prepare('UPDATE branch_stock SET stock = stock - 2 WHERE product_id = ? AND branch_id = ?').run(p.id, ash.id);
+  raw.prepare('UPDATE products SET stock = (SELECT SUM(stock) FROM branch_stock WHERE product_id = ?) WHERE id = ?').run(p.id, p.id);
+  raw.close();
+
+  const { activity, shelves } = await feedOf(p.id);
+  const odd = activity.find((a) => a.kind === 'unexplained');
+  assert.ok(odd, 'the product says so');
+  assert.equal(odd.quantity, -2);
+  assert.equal(odd.branch, 'Ashrafieh');
+  assert.match(odd.detail, /2 fewer on the shelf than/);
+  assert.equal(odd.after, 7, 'nine declared, two gone: seven, before anything else happened');
+  assert.equal(shelves.find((s) => s.branch_name === 'Ashrafieh').unexplained, -2);
+
+  let check = (await req('GET', '/inventory/check')).json;
+  const found = check.history.find((h) => h.product_id === p.id);
+  assert.ok(found, 'and the stock check lists it');
+  assert.equal(found.branch_name, 'Ashrafieh');
+  assert.equal(found.expected, 9);
+  assert.equal(found.shelf, 7);
+  assert.equal(found.difference, -2);
+  assert.equal(check.clean, false);
+  assert.ok(found.windows.length >= 1, 'with the window the finer check pinned it to');
+  assert.ok(!check.gaps.some((g) => g.product_id === p.id), 'and not listed a second time under the windows');
+
+  /* Somebody counts the shelf and finds seven — what the record says. The
+     count is applied with nothing to move, and that is the settlement. */
+  const count = ok(await req('POST', '/inventory/counts', { name: 'Ash shelf', query: p.sku }, ash.id), 201).count;
+  ok(await req('PUT', `/inventory/counts/${count.id}/lines`, { productId: p.id, counted: 7 }, ash.id));
+  ok(await req('POST', `/inventory/counts/${count.id}/apply`, null, ash.id));
+  check = (await req('GET', '/inventory/check')).json;
+  assert.ok(!check.history.some((h) => h.product_id === p.id), 'counted, so settled');
+  assert.ok(!check.gaps.some((g) => g.product_id === p.id), 'the finer check too');
+  assert.ok(!(await req('GET', '/inventory/check')).json.history.some((h) => h.product_id === p.id));
+  const settled = await feedOf(p.id);
+  assert.ok(!settled.activity.some((a) => a.kind === 'unexplained'));
+  const counted = settled.activity.find((a) => a.kind === 'count' && /counted, no difference/.test(a.detail));
+  assert.ok(counted, 'the count is on the history even though it moved nothing');
+  assert.equal(counted.quantity, 0);
+  assert.equal(counted.after, 7);
+
+  /* Life after the count adds up from the count. */
+  ok(await req('POST', '/orders', { items: [{ productId: p.id, quantity: 3 }], paymentMethod: 'card' }, ash.id), 201);
+  check = (await req('GET', '/inventory/check')).json;
+  assert.ok(!check.history.some((h) => h.product_id === p.id));
+  assert.equal((await feedOf(p.id)).shelves.find((s) => s.branch_name === 'Ashrafieh').stock, 4);
 });
