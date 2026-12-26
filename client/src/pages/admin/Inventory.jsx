@@ -36,6 +36,11 @@ const REASON_LABELS = {
   return: 'Customer return',
   transfer: 'Transfer',
   other: 'Other',
+  /* Written by the register, not chosen by anybody: the sale and the refund. */
+  sale: 'Sold at the register',
+  refund: 'Refunded at the register',
+  /* The stock check's "yes, that is what happened" on an unexplained change. */
+  reconciled: 'Difference accepted',
 };
 
 /**
@@ -190,7 +195,7 @@ function HistoryModal({ product, onClose }) {
       {!movements ? (
         <Skeleton className="h-32" />
       ) : movements.length === 0 ? (
-        <EmptyState icon={History} title="No movements yet" description="Adjustments and imports appear here." />
+        <EmptyState icon={History} title="No movements yet" description="Sales, deliveries, transfers, corrections and imports appear here." />
       ) : (
         <ul className="divide-y divide-rule">
           {movements.map((m) => (

@@ -197,8 +197,10 @@ export function activityFor(productId, limit = 200) {
     )
     .all(productId, cap)
     // Movements a document or a sale already explains would otherwise appear
-    // twice; those carry the document number in their note.
-    .filter((r) => !/^(PI|SI|SO|QT|SR|PR)-\d+$/.test(r.note || ''))
+    // twice: a document's carry its number in the note, and a register sale
+    // or refund is written with that reason — the sale rows above already
+    // say what left and on which receipt.
+    .filter((r) => !['sale', 'refund'].includes(r.reason) && !/^(PI|SI|SO|QT|SR|PR)-\d+$/.test(r.note || ''))
     .map((r) => ({
       at: r.created_at,
       kind: 'adjustment',

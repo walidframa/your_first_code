@@ -142,7 +142,13 @@ const HISTORY = [
   ['sale', 'sales', 'SELECT COUNT(*) AS n FROM orders WHERE branch_id = ?'],
   ['document', 'documents', 'SELECT COUNT(*) AS n FROM documents WHERE branch_id = ?'],
   ['expense', 'expenses', 'SELECT COUNT(*) AS n FROM expenses WHERE branch_id = ?'],
-  ['stock correction', 'stock corrections', 'SELECT COUNT(*) AS n FROM stock_adjustments WHERE branch_id = ?'],
+  /* Hand corrections only: the register's own sale and refund lines are
+     counted once already, as sales. */
+  [
+    'stock correction',
+    'stock corrections',
+    "SELECT COUNT(*) AS n FROM stock_adjustments WHERE branch_id = ? AND reason NOT IN ('sale', 'refund')",
+  ],
   [
     'stock transfer',
     'stock transfers',

@@ -572,7 +572,8 @@ export function returnUnitsOfOrder(orderId) {
   for (const productId of new Set(units.map((u) => u.product_id))) {
     syncStockFromUnits(productId);
   }
-  return units.length;
+  /* The handsets that came back, so the caller can write each onto its shelf's history. */
+  return units;
 }
 
 /**

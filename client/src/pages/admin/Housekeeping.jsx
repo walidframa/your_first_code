@@ -95,6 +95,7 @@ function StockCheck({ toast }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [restoring, setRestoring] = useState(null);
+  const [accepting, setAccepting] = useState(null);
 
   const look = useCallback(async () => {
     setError('');
@@ -161,6 +162,25 @@ function StockCheck({ toast }) {
     }
   }
 
+  /*
+   * Somebody has counted the shelf and corrected it; the difference the check
+   * found is now a thing that happened, not a thing to keep reporting.
+   */
+  async function accept(gap) {
+    const key = `${gap.product_id}:${gap.branch_id}`;
+    setAccepting(key);
+    setError('');
+    try {
+      await api.post('/inventory/check/accept-gap', { productId: gap.product_id, branchId: gap.branch_id });
+      toast(`${gap.name}: difference accepted, shelf at ${gap.shelf}`);
+      look();
+    } catch (err) {
+      setError(err.response?.data?.error || 'That did not work');
+    } finally {
+      setAccepting(null);
+    }
+  }
+
   const fixable = report ? report.units.length + report.noShelf.length + report.mirror.length : 0;
   const shelf = (r) => (
     <span className="flex items-baseline gap-2">
@@ -178,8 +198,9 @@ function StockCheck({ toast }) {
       </h2>
       <p className="mt-1 text-sm text-slate-500">
         Whether every shelf adds up: the handsets booked in against the count, the branches against the
-        company total, and any import that set everything it named to zero. What the records can put
-        right by themselves is fixed with one press; what they cannot is named.
+        company total, every change on a shelf against the line in its history that explains it, and any
+        import that set everything it named to zero. What the records can put right by themselves is
+        fixed with one press; what they cannot is named.
       </p>
 
       <Refusal>{error}</Refusal>
@@ -252,6 +273,34 @@ function StockCheck({ toast }) {
             rows={report.closed}
             note="Send it to the branch that actually holds it, from Transfers."
             render={shelf}
+          />
+          <Finding
+            title="Shelves that changed with nothing recorded"
+            rows={report.gaps || []}
+            note={
+              `No sale, invoice, transfer, count or correction between the two times explains the change` +
+              `${report.ledgerSince ? ` (checked since ${when(report.ledgerSince)})` : ''}. ` +
+              'Count that shelf and correct it on the stock screen, then accept the difference here so it is not reported again.'
+            }
+            render={(r) => (
+              <span className="flex items-center gap-2" data-ledger-gap={`${r.product_id}:${r.branch_id}`}>
+                <span className="min-w-0 flex-1 truncate text-slate-800">{r.name}</span>
+                <span className="shrink-0 font-mono text-xs text-slate-400">{r.sku}</span>
+                {r.branch_name && <span className="shrink-0 text-xs text-slate-500">{r.branch_name}</span>}
+                <span className="tnum shrink-0 text-xs text-slate-600">
+                  {r.difference > 0 ? '+' : ''}
+                  {r.difference} between {when(r.from)} and {r.to ? when(r.to) : 'now'} · shelf {r.shelf}
+                </span>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={accepting === `${r.product_id}:${r.branch_id}`}
+                  onClick={() => accept(r)}
+                >
+                  Accept
+                </Button>
+              </span>
+            )}
           />
 
           {report.imports.length > 0 && (

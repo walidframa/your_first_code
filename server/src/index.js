@@ -47,7 +47,7 @@ import supportRoutes from './routes/support.js';
 import { recordSupportWrites } from './middleware/support.js';
 import { startShopifyWorker } from './lib/shopifyWorker.js';
 import { seedMissingPermissions } from './lib/permissions.js';
-import { healStockAtStartup } from './lib/stockAudit.js';
+import { healStockAtStartup, startLedger } from './lib/stockAudit.js';
 
 /*
  * Accounts that existed before permissions did have none, and an empty set
@@ -66,6 +66,8 @@ seedMissingPermissions();
   if (healed.units || healed.mirror) {
     console.log(`Stock recounted at startup: ${healed.units} serialised shelves, ${healed.mirror} company totals`);
   }
+  /* From here on every movement is written down, so the history can be checked. */
+  startLedger();
 }
 
 const app = express();
