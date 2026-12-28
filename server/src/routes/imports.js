@@ -10,6 +10,8 @@ import { getSettings } from '../lib/settings.js';
 import { groupUnitRows, isUnitImport } from '../lib/importUnits.js';
 import { PARTY_FIELDS, PARTY_TYPES, analyseParties, commitParties } from '../lib/partyImport.js';
 import { receiveUnits } from '../lib/units.js';
+import { branchScope } from '../lib/branchScope.js';
+import { importRun, importRuns } from '../lib/importHistory.js';
 
 const router = Router();
 /* The same ceiling whether it arrives as text or as a spreadsheet. */
@@ -694,6 +696,23 @@ function partyAnalysis(req) {
     return { error: err.message, status: 400 };
   }
 }
+
+/**
+ * The files that set stock here, newest first — the shelf of the branch the
+ * person is standing at, or the whole company for the owner on `?branch=all`.
+ * An import of phones books handsets in rather than setting a figure, so it
+ * is not a file here; each handset carries its own arrival.
+ */
+router.get('/history', requireAuth, requirePermission('imports'), (req, res) => {
+  res.json({ runs: importRuns(branchScope(req)) });
+});
+
+/** One file, line by line. Not found when it was imported at another counter. */
+router.get('/history/:id', requireAuth, requirePermission('imports'), (req, res) => {
+  const run = importRun(req.params.id, branchScope(req));
+  if (!run) return res.status(404).json({ error: 'No such import at this branch' });
+  res.json({ run });
+});
 
 router.get('/parties/fields', requireAuth, requirePermission('imports'), (req, res) => {
   res.json({ fields: PARTY_FIELDS, partyTypes: PARTY_TYPES });

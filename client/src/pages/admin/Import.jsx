@@ -4,6 +4,7 @@ import api from '../../api';
 import PageHeader from '../../components/PageHeader';
 import { Badge, Button, Card, EmptyState, Select, cx, money, useToast } from '../../components/ui';
 import ImportParties from './ImportParties';
+import PastImports from './PastImports';
 
 const SAMPLE_CSV = `name,sku,price,cost,stock,category,barcode,supplier
 Cold Brew,BEV-020,4.25,1.40,48,Beverages,5012345000301,Blue Bottle Roasters
@@ -675,6 +676,10 @@ export default function Import() {
               description="Columns are matched automatically; you can correct any mapping before importing. Existing products are matched by SKU and updated in place."
             />
           )}
+
+          {/* Mounted afresh each time the wizard comes back to its first step,
+              so a file just imported is in the list by the time it shows. */}
+          {step === 0 && <PastImports />}
         </div>
       </div>
     </div>

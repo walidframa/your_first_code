@@ -607,3 +607,61 @@ test('a shelf the lines cannot account for is named on the product and in the st
   assert.ok(!check.history.some((h) => h.product_id === p.id));
   assert.equal((await feedOf(p.id)).shelves.find((s) => s.branch_name === 'Ashrafieh').stock, 4);
 });
+
+test('the Import screen lists every file that set stock at the branch you were standing at', async () => {
+  /*
+   * Files are told apart by the silence between them — a shop never imports
+   * two files at one counter within ten seconds, but this suite just did. Age
+   * the earlier test's file so it reads as the separate import it was.
+   */
+  const earlier = new DatabaseSync(dbPath);
+  earlier
+    .prepare("UPDATE stock_adjustments SET created_at = datetime(created_at, '-20 minutes') WHERE note LIKE '%CSV import'")
+    .run();
+  earlier.close();
+
+  const tag = Date.now().toString(36);
+  const csv = ['name,sku,price,stock', `Import Cable,IMP-${tag}-A,4,12`, `Import Glass,IMP-${tag}-B,6,3`].join('\n');
+  ok(await req('POST', '/imports/commit', { csv }, ash.id));
+
+  let runs = ok(await req('GET', '/imports/history', null, ash.id)).runs;
+  const file = runs[0];
+  assert.equal(file.branch_name, 'Ashrafieh');
+  assert.equal(file.products, 2);
+  assert.equal(file.created, 2, 'both were new to the catalogue');
+  assert.equal(file.added, 15);
+  assert.equal(file.removed, 0);
+
+  /* Main saw no file; the owner looking at the whole company sees it, named. */
+  assert.ok(!ok(await req('GET', '/imports/history', null, main.id)).runs.some((r) => r.id === file.id));
+  const whole = ok(await req('GET', '/imports/history?branch=all', null, main.id)).runs;
+  assert.ok(whole.some((r) => r.id === file.id && r.branch_name === 'Ashrafieh'));
+
+  /* Line by line, from the counter it was imported at and from no other. */
+  const detail = ok(await req('GET', `/imports/history/${file.id}`, null, ash.id)).run;
+  assert.deepEqual(
+    detail.lines.map((l) => [l.sku, l.kind, l.delta, l.resulting_stock]).sort(),
+    [
+      [`IMP-${tag}-A`, 'opening', 12, 12],
+      [`IMP-${tag}-B`, 'opening', 3, 3],
+    ],
+  );
+  assert.equal((await req('GET', `/imports/history/${file.id}`, null, main.id)).status, 404);
+
+  /* A second file, later, is its own entry and says what it set the shelf to. */
+  const raw = new DatabaseSync(dbPath);
+  raw
+    .prepare(
+      `UPDATE stock_adjustments SET created_at = datetime(created_at, '-10 minutes') WHERE id IN (${detail.lines.map((l) => l.id).join(',')})`,
+    )
+    .run();
+  raw.close();
+  ok(await req('POST', '/imports/commit', { csv: ['name,sku,price,stock', `Import Cable,IMP-${tag}-A,4,7`].join('\n') }, ash.id));
+  runs = ok(await req('GET', '/imports/history', null, ash.id)).runs;
+  assert.notEqual(runs[0].id, file.id, 'newest first');
+  assert.equal(runs[0].products, 1);
+  assert.equal(runs[0].set, 1);
+  assert.equal(runs[0].removed, 5, 'twelve down to seven');
+  assert.equal(runs[1].id, file.id);
+  await expectShelves(`IMP-${tag}-A`, { main: 0, ash: 7 }, 'and the shelf is what the second file said');
+});
