@@ -1585,6 +1585,17 @@ try {
     await page.waitForSelector('text=Import complete', { timeout: 20000 });
   });
 
+  await step('past imports are listed on the Import screen, file by file', async () => {
+    await goTo('Import');
+    await page.waitForSelector('[data-past-imports]', { timeout: 15000 });
+    await page.waitForSelector('[data-import-run]', { timeout: 15000 });
+    // The newest file first; opening it shows what each line did to the shelf.
+    await page.locator('[data-import-run] button').first().click();
+    await page.waitForSelector('td:has-text("Braided USB-C cable")', { timeout: 15000 });
+    await page.waitForSelector('[data-import-run] td:has-text("→")', { timeout: 15000 });
+  });
+  await shot('import-history');
+
   await step('the long barcode came through the spreadsheet intact', async () => {
     await goTo('Products');
     await page.waitForSelector('text=Braided USB-C cable', { timeout: 15000 });

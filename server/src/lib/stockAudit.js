@@ -32,6 +32,7 @@ import { clearStockEverywhere, mainBranchId, moveStock, setStock, stockAt } from
 import { AVAILABLE_STATUSES } from './units.js';
 import { setSetting } from './settings.js';
 import { historyGaps, isSettlement, ledgerSince, shelfVerdict } from './shelfLedger.js';
+import { groupRuns } from './importHistory.js';
 
 const branchNames = () => new Map(db.prepare('SELECT id, name FROM branches').all().map((b) => [b.id, b.name]));
 
@@ -199,19 +200,7 @@ export function zeroingImports() {
     )
     .all();
 
-  const runs = [];
-  let run = null;
-  for (const r of rows) {
-    const t = Date.parse(`${String(r.created_at).replace(' ', 'T')}Z`);
-    if (!run || run.user_id !== r.user_id || run.branch_id !== r.branch_id || t - run.lastAt > 120_000) {
-      run = { id: r.id, user_id: r.user_id, user_name: r.user_name, branch_id: r.branch_id, at: r.created_at, lastAt: t, rows: [] };
-      runs.push(run);
-    }
-    run.lastAt = t;
-    run.rows.push(r);
-  }
-
-  return runs
+  return groupRuns(rows, 120_000)
     .filter((g) => g.rows.every((r) => r.resulting_stock === 0 && r.delta < 0))
     .map((g) => {
       const detailed = g.rows.map((r) => {
