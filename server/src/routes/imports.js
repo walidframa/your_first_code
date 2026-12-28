@@ -11,7 +11,7 @@ import { groupUnitRows, isUnitImport } from '../lib/importUnits.js';
 import { PARTY_FIELDS, PARTY_TYPES, analyseParties, commitParties } from '../lib/partyImport.js';
 import { receiveUnits } from '../lib/units.js';
 import { branchScope } from '../lib/branchScope.js';
-import { importRun, importRuns } from '../lib/importHistory.js';
+import { importRun, importRuns, moveFromApply, moveFromPreview } from '../lib/importHistory.js';
 
 const router = Router();
 /* The same ceiling whether it arrives as text or as a spreadsheet. */
@@ -712,6 +712,31 @@ router.get('/history/:id', requireAuth, requirePermission('imports'), (req, res)
   const run = importRun(req.params.id, branchScope(req));
   if (!run) return res.status(404).json({ error: 'No such import at this branch' });
   res.json({ run });
+});
+
+/**
+ * "The goods in this file came from that shop." What it would take off that
+ * shop's record, line by line — and then, on POST, taking it. Changing stock
+ * is the inventory permission's business, so the POST asks for that.
+ */
+router.get('/history/:id/from/:branchId', requireAuth, requirePermission('imports'), (req, res) => {
+  try {
+    const plan = moveFromPreview(req.params.id, branchScope(req), req.params.branchId);
+    if (!plan) return res.status(404).json({ error: 'No such import at this branch' });
+    res.json(plan);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+router.post('/history/:id/from/:branchId', requireAuth, requirePermission('inventory'), (req, res) => {
+  try {
+    const done = moveFromApply(req.params.id, branchScope(req), req.params.branchId, req.user.id);
+    if (!done) return res.status(404).json({ error: 'No such import at this branch' });
+    res.json(done);
+  } catch (err) {
+    res.status(err.message.startsWith('Nothing left') ? 409 : 400).json({ error: err.message });
+  }
 });
 
 router.get('/parties/fields', requireAuth, requirePermission('imports'), (req, res) => {

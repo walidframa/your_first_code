@@ -665,3 +665,64 @@ test('the Import screen lists every file that set stock at the branch you were s
   assert.equal(runs[1].id, file.id);
   await expectShelves(`IMP-${tag}-A`, { main: 0, ash: 7 }, 'and the shelf is what the second file said');
 });
+
+test('a file imported at Ashrafieh for goods carried from Main can be turned into a move afterwards', async () => {
+  const age = new DatabaseSync(dbPath);
+  age.prepare("UPDATE stock_adjustments SET created_at = datetime(created_at, '-20 minutes') WHERE note LIKE '%CSV import'").run();
+  age.close();
+
+  /* Main's record: 20 cables, 1 glass, 5 chargers. The file put 12, 3 and 2 at Ashrafieh. */
+  const cable = await makeProduct(20, main.id);
+  const glass = await makeProduct(1, main.id);
+  const charger = await makeProduct(5, main.id);
+  const csv = [
+    'name,sku,price,stock',
+    `${cable.name},${cable.sku},4,12`,
+    `${glass.name},${glass.sku},6,3`,
+    `${charger.name},${charger.sku},8,2`,
+  ].join('\n');
+  ok(await req('POST', '/imports/commit', { csv }, ash.id));
+  const file = ok(await req('GET', '/imports/history', null, ash.id)).runs[0];
+  assert.equal(file.products, 3);
+
+  /* The chargers were counted at Main after the file — four on the shelf — and that count already includes what left. */
+  ok(await req('POST', '/inventory/adjust', { productId: charger.id, setTo: 4, reason: 'count_correction', note: 'Shelf counted' }, main.id));
+
+  const plan = ok(await req('GET', `/imports/history/${file.id}/from/${main.id}`, null, ash.id));
+  const line = (p) => plan.lines.find((l) => l.product_id === p.id);
+  assert.equal(line(cable).take, 12);
+  assert.equal(line(cable).source_stock, 20);
+  assert.equal(line(glass).take, 1, 'only what the record holds');
+  assert.equal(line(glass).short, true);
+  assert.match(line(charger).skip, /counted at .* which already includes what left/);
+  assert.equal(plan.units, 13);
+  assert.equal(plan.moving, 2);
+
+  /* It cannot have come from the shop it was imported at. */
+  assert.equal((await req('GET', `/imports/history/${file.id}/from/${ash.id}`, null, ash.id)).status, 400);
+
+  const done = ok(await req('POST', `/imports/history/${file.id}/from/${main.id}`, {}, ash.id));
+  assert.equal(done.units, 13);
+  await expectShelves(cable.sku, { main: 8, ash: 12 }, 'Main down by what the file put at Ashrafieh');
+  await expectShelves(glass.sku, { main: 0, ash: 3 }, 'and no further than nought');
+  await expectShelves(charger.sku, { main: 4, ash: 2 }, 'the counted shelf untouched');
+
+  /* Main's history says where they went; the file says it has been done; twice takes nothing twice. */
+  const feed = await feedOf(cable.id);
+  const sent = feed.activity.find((a) => a.kind === 'transfer' && a.branch === main.name);
+  assert.ok(sent, JSON.stringify(feed.activity));
+  assert.equal(sent.quantity, -12);
+  assert.match(sent.detail, /^Sent to Ashrafieh · the file imported there on/);
+  assert.ok(!/\(#\d+\)/.test(sent.detail), 'the bookkeeping marker stays out of the reader’s way');
+  const again = ok(await req('GET', `/imports/history/${file.id}`, null, ash.id)).run;
+  assert.equal(again.moved.branch_name, main.name);
+  assert.equal(again.moved.units, 13);
+  assert.equal(again.moved.lines, 2);
+  assert.equal((await req('POST', `/imports/history/${file.id}/from/${main.id}`, {}, ash.id)).status, 409);
+
+  /* And every shelf still adds up from its lines. */
+  const check = ok(await req('GET', '/inventory/check'));
+  const ids = [cable.id, glass.id, charger.id];
+  assert.ok(!check.history.some((h) => ids.includes(h.product_id)), JSON.stringify(check.history));
+  assert.ok(!check.gaps.some((g) => ids.includes(g.product_id)));
+});
