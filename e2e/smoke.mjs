@@ -1586,7 +1586,9 @@ try {
   });
 
   await step('past imports are listed on the Import screen, file by file', async () => {
-    await goTo('Import');
+    // The wizard is still on its "done" screen from the file above; the way
+    // back to the first step, where the list lives, is the button on it.
+    await page.click('button:has-text("Import another file")');
     await page.waitForSelector('[data-past-imports]', { timeout: 15000 });
     await page.waitForSelector('[data-import-run]', { timeout: 15000 });
     // The newest file first; opening it shows what each line did to the shelf.
