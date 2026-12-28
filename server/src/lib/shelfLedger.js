@@ -106,7 +106,8 @@ export function movementRows({ productId = null, looseOnly = false } = {}) {
       userId: a.user_id,
       settles: isSettlement(a.reason, a.note),
       kind: 'adjustment',
-      detail: a.note || String(a.reason || '').replace(/_/g, ' '),
+      /* A "(#123)" at the end of a note is a marker for the books, not for the reader. */
+      detail: (a.note || String(a.reason || '').replace(/_/g, ' ')).replace(/ \(#\d+\)$/, ''),
     };
     const note = a.note || '';
     if (a.reason === 'sale' || a.reason === 'refund') {
