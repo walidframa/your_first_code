@@ -1,5 +1,5 @@
 import api from '../api';
-import { forget, keep, markRefused, newRef, waiting } from './outbox';
+import { forget, keep, markRefused, newRef, unrefuse, waiting } from './outbox';
 
 /**
  * Sending a sale, whether or not the server is there.
@@ -76,7 +76,29 @@ export async function ringUp(payload) {
  * happened at the counter with real money in it, and somebody has to decide
  * what to do about it.
  */
+/**
+ * "Not now" rather than "no": the till is signed out, or its sign-in ran out.
+ *
+ * A 401 says nothing about the sale. It says the request carried no usable
+ * token — and it did happen: a till whose twelve-hour sign-in expired was sent
+ * back to the login screen, the catching-up timer kept running behind it, and
+ * five real sales were posted with no token at all. The server answered
+ * "Missing or invalid authorization header" to each, and every one was filed
+ * as refused for good. They were not refused; nobody was signed in to send
+ * them.
+ */
+function unauthorised(err) {
+  return err.response?.status === 401;
+}
+
 export async function flush() {
+  /*
+   * Nothing goes without a sign-in. A request with no token can only come
+   * back 401, and sending it anyway is how the sales above were lost — so the
+   * queue simply waits for whoever signs in next, and goes then.
+   */
+  if (!api.defaults.headers.common.Authorization) return { sent: 0, refused: 0, signedOut: true };
+
   const queued = (await waiting()).filter((s) => !s.refused);
   let sent = 0;
   let refused = 0;
@@ -87,13 +109,27 @@ export async function flush() {
       await forget(sale.ref);
       sent += 1;
     } catch (err) {
-      if (unreachable(err)) break;
+      // The server is away, or we are not signed in: leave the rest for later.
+      if (unreachable(err) || unauthorised(err)) break;
       await markRefused(sale.ref, err.response?.data?.error || 'The server would not take it');
       refused += 1;
     }
   }
 
   return { sent, refused };
+}
+
+/**
+ * Give every refused sale another go, now, with whoever is signed in.
+ *
+ * The button under the red bar. A sale refused because nobody was signed in
+ * goes through; one the server genuinely will not take comes back refused
+ * again, with the server's reason, and stays on the list for a person.
+ */
+export async function resend() {
+  const held = (await waiting()).filter((s) => s.refused);
+  for (const sale of held) await unrefuse(sale.ref);
+  return flush();
 }
 
 export { waiting, forget };

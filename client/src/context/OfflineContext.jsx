@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import api from '../api';
-import { flush, waiting } from '../lib/sales';
+import { flush, forget, resend as resendRefused, waiting } from '../lib/sales';
+import { useAuth } from './AuthContext';
 
 const OfflineContext = createContext(null);
 
@@ -20,6 +21,16 @@ export function OfflineProvider({ children }) {
   const [reachable, setReachable] = useState(true);
   const [queued, setQueued] = useState([]);
   const [sending, setSending] = useState(false);
+  /*
+   * Who is signed in, because nothing is sent for nobody.
+   *
+   * This provider sits above the login screen, and its timer kept running
+   * there: a till whose sign-in had expired overnight was sent to the login
+   * page with five sales still waiting, the timer found the server reachable
+   * and posted them with no token, and the 401s that came back were filed as
+   * the server refusing the sales. The queue now waits for a person.
+   */
+  const { user } = useAuth();
 
   const refreshQueue = useCallback(async () => {
     try {
@@ -47,16 +58,61 @@ export function OfflineProvider({ children }) {
    * back, and offered on the banner for somebody who would rather not wait for
    * the next check.
    */
-  const send = useCallback(async () => {
-    setSending(true);
-    try {
-      const result = await flush();
+  /*
+   * One flush at a time. The timer, the sign-in effect and the button can all
+   * ask within the same second, and two flushes of the same queue would post
+   * the same sale twice — the server would answer the second with the first
+   * (see clientRef), so no harm, but no point either.
+   */
+  const inFlight = useRef(null);
+  const run = useCallback(
+    async (work) => {
+      if (inFlight.current) return inFlight.current;
+      setSending(true);
+      inFlight.current = (async () => {
+        try {
+          const result = await work();
+          await refreshQueue();
+          return result;
+        } finally {
+          setSending(false);
+          inFlight.current = null;
+        }
+      })();
+      return inFlight.current;
+    },
+    [refreshQueue],
+  );
+
+  const send = useCallback(() => run(flush), [run]);
+
+  /** The red bar's button: every refused sale is tried again, now. */
+  const resend = useCallback(() => run(resendRefused), [run]);
+
+  /** Drop one refused sale for good — once somebody has keyed it in by hand. */
+  const forgetSale = useCallback(
+    async (ref) => {
+      await forget(ref);
       await refreshQueue();
-      return result;
-    } finally {
-      setSending(false);
-    }
-  }, [refreshQueue]);
+    },
+    [refreshQueue],
+  );
+
+  /*
+   * Catch up the moment somebody signs in, rather than up to ten seconds
+   * later. Signing in is exactly when a queue that waited for a person can
+   * go, and a cashier who signs in and rings the next sale should not see
+   * last night's five still "waiting" beside it.
+   */
+  useEffect(() => {
+    if (!user) return;
+    waiting()
+      .then((all) => {
+        if (all.some((s) => !s.refused)) return send();
+        return undefined;
+      })
+      .catch(() => {});
+  }, [user, send]);
 
   useEffect(() => {
     refreshQueue();
@@ -97,7 +153,8 @@ export function OfflineProvider({ children }) {
       if (!live) return;
       if (up) {
         const pending = await waiting();
-        if (pending.some((s) => !s.refused)) await send();
+        // Only with somebody signed in — see `user` above.
+        if (user && pending.some((s) => !s.refused)) await send();
         else await refreshQueue();
       }
       /*
@@ -115,7 +172,7 @@ export function OfflineProvider({ children }) {
       live = false;
       clearTimeout(timer);
     };
-  }, [check, send, refreshQueue]);
+  }, [check, send, refreshQueue, user]);
 
   const value = useMemo(() => {
     const pending = queued.filter((s) => !s.refused);
@@ -128,9 +185,11 @@ export function OfflineProvider({ children }) {
       waitingCount: pending.length,
       check,
       send,
+      resend,
+      forgetSale,
       refreshQueue,
     };
-  }, [reachable, sending, queued, check, send, refreshQueue]);
+  }, [reachable, sending, queued, check, send, resend, forgetSale, refreshQueue]);
 
   return <OfflineContext.Provider value={value}>{children}</OfflineContext.Provider>;
 }

@@ -4,7 +4,9 @@ import { useOffline } from '../context/OfflineContext';
 import { useLicence } from '../context/LicenceContext';
 import { useSupport } from '../context/SupportContext';
 import { useAuth } from '../context/AuthContext';
-import { Button, cx, money } from './ui';
+import { Button, cx, money, useToast } from './ui';
+import { useConfirm } from './ConfirmProvider';
+import { when } from '../lib/when';
 import { useT } from '../context/LanguageContext';
 import { applyUpdate, onUpdateReady } from '../lib/appUpdate';
 
@@ -146,9 +148,87 @@ function UpdateBar() {
   );
 }
 
-export default function OfflineBar() {
-  const { reachable, sending, pending, refused, send } = useOffline();
+/**
+ * The sales the server would not take, one by one, with what it said.
+ *
+ * Under the red bar, on request. Each is the till's own record of a sale whose
+ * money was taken — the time, the total, the lines — so whoever looks can key
+ * it in by hand if the server really will not have it, and only then forget
+ * it. Forgetting asks twice in words, because this is the only copy.
+ */
+function RefusedList({ refused }) {
+  const { forgetSale } = useOffline();
+  const confirm = useConfirm();
   const t = useT();
+
+  const forgetOne = async (sale) => {
+    const agreed = await confirm({
+      title: t('Forget this sale?'),
+      body: t(
+        'Only if it has already been entered by hand. This till holds the only record of it, and a forgotten sale cannot be brought back.',
+      ),
+      confirmLabel: t('Forget it'),
+      cancelLabel: t('Keep it'),
+    });
+    if (agreed) await forgetSale(sale.ref);
+  };
+
+  return (
+    <div data-refused-list="" className="border-b border-red-200 bg-red-50 px-4 py-1 text-sm text-slate-800">
+      {refused.map((sale) => (
+        <div
+          key={sale.ref}
+          data-refused-sale=""
+          className="flex items-start gap-3 border-t border-red-100 py-2 first:border-t-0"
+        >
+          <div className="min-w-0 flex-1">
+            <p className="font-medium">
+              {when(sale.madeAt)}
+              {sale.total != null && <> · {money(sale.total)}</>}
+            </p>
+            {sale.lines?.length > 0 && (
+              <p className="truncate text-xs text-slate-600">
+                {sale.lines.map((l) => `${l.quantity} × ${l.name}`).join(', ')}
+              </p>
+            )}
+            <p className="text-xs text-red-700">
+              {t('The server said:')} {sale.refused}
+            </p>
+          </div>
+          <Button size="sm" variant="ghost" data-forget-sale="" onClick={() => forgetOne(sale)}>
+            {t('Forget')}
+          </Button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export default function OfflineBar() {
+  const { reachable, sending, pending, refused, send, resend } = useOffline();
+  const t = useT();
+  const toast = useToast();
+  const [showRefused, setShowRefused] = useState(false);
+
+  /*
+   * Try the refused ones again and say what came of it. The common case is
+   * the one this bar was built for — sales that were only ever "refused"
+   * because nobody was signed in — and those simply go.
+   */
+  const tryAgain = async () => {
+    const result = await resend();
+    if (result?.sent > 0) {
+      toast(result.sent === 1 ? t('One sale sent.') : t('{count} sales sent.', { count: result.sent }));
+    }
+    if (result?.refused > 0) {
+      toast(
+        result.refused === 1
+          ? t('The server still would not take one sale.')
+          : t('The server still would not take {count} sales.', { count: result.refused }),
+        'error',
+      );
+    }
+  };
 
   // The licence and support bars have their own reasons to appear, so this one
   // no longer gets to decide there is nothing to show.
@@ -197,19 +277,41 @@ export default function OfflineBar() {
       )}
 
       {refused.length > 0 && (
-        <div className="flex items-start gap-2 bg-red-600 px-4 py-1.5 text-sm text-white">
-          <TriangleAlert size={15} className="mt-0.5 shrink-0" />
-          <span>
-            <strong>
-              {refused.length === 1
-                ? t('One sale the server would not take')
-                : t('{count} sales the server would not take', { count: refused.length })}
-            </strong>{' '}
-            — {refused[0].refused}
-            {refused.length > 1 && t(', among others')}.{' '}
-            {t('The money was taken, so these need somebody to look at them.')}
-          </span>
-        </div>
+        <>
+          <div
+            data-refused-bar=""
+            className="flex flex-wrap items-center gap-x-2 gap-y-1.5 bg-red-600 px-4 py-1.5 text-sm text-white"
+          >
+            <TriangleAlert size={15} className="shrink-0" />
+            <span className="min-w-0 flex-1 basis-64">
+              <strong>
+                {refused.length === 1
+                  ? t('One sale the server would not take')
+                  : t('{count} sales the server would not take', { count: refused.length })}
+              </strong>{' '}
+              — {refused[0].refused}
+              {refused.length > 1 && t(', among others')}.{' '}
+              {t('The money was taken, so these need somebody to look at them.')}
+            </span>
+            {/* Two ways on: try them again, now that somebody is signed in,
+                or look at each one and decide. */}
+            <span className="ms-auto flex shrink-0 gap-1.5">
+              <Button size="sm" variant="secondary" data-resend="" loading={sending} onClick={tryAgain}>
+                {t('Send again')}
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                data-show-refused=""
+                aria-expanded={showRefused}
+                onClick={() => setShowRefused((v) => !v)}
+              >
+                {showRefused ? t('Hide them') : t('Show them')}
+              </Button>
+            </span>
+          </div>
+          {showRefused && <RefusedList refused={refused} />}
+        </>
       )}
     </div>
   );

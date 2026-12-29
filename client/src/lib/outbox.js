@@ -76,6 +76,22 @@ export async function forget(ref) {
 }
 
 /** Mark one the server refused, with what it said, and keep it. */
+/**
+ * Take the refusal off one, so the next flush tries it again.
+ *
+ * What the server said last time is kept under another name: if it says the
+ * same thing twice that is worth knowing, and if it now takes the sale the
+ * record is gone anyway.
+ */
+export async function unrefuse(ref) {
+  const sale = await withStore('readonly', (store) => store.get(ref));
+  if (!sale || !sale.refused) return sale || null;
+  const { refused, refusedAt, ...rest } = sale;
+  const updated = { ...rest, lastRefusal: refused, lastRefusedAt: refusedAt };
+  await withStore('readwrite', (store) => store.put(updated));
+  return updated;
+}
+
 export async function markRefused(ref, reason) {
   const sale = await withStore('readonly', (store) => store.get(ref));
   if (!sale) return null;

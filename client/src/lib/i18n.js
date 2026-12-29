@@ -256,6 +256,20 @@ const AR = {
   ', among others': '، وغيرها',
   'The money was taken, so these need somebody to look at them.':
     'المبلغ قُبض، فهذه تحتاج من ينظر فيها.',
+  'Send again': 'أعد الإرسال',
+  'Show them': 'أظهرها',
+  'Hide them': 'أخفِها',
+  'The server said:': 'قال الخادم:',
+  Forget: 'انسَ',
+  'Forget this sale?': 'هل تنسى هذه الفاتورة؟',
+  'Only if it has already been entered by hand. This till holds the only record of it, and a forgotten sale cannot be brought back.':
+    'فقط إن كانت قد أُدخلت يدوياً. هذا الصندوق يحمل السجل الوحيد لها، والفاتورة المنسيّة لا تعود.',
+  'Forget it': 'انسَها',
+  'Keep it': 'أبقِها',
+  'One sale sent.': 'أُرسلت فاتورة واحدة.',
+  '{count} sales sent.': 'فواتير أُرسلت: {count}.',
+  'The server still would not take one sale.': 'ما زال الخادم يرفض فاتورة واحدة.',
+  'The server still would not take {count} sales.': 'ما زال الخادم يرفض فواتير: {count}.',
 
   // — words that turn up everywhere ————————————————————————————————
   Save: 'حفظ',
