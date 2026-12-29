@@ -105,10 +105,12 @@ export const MANUAL = {
         en: [
           'Two ways to reach every screen. Down the left is a list for a mouse; the Menu button opens the same screens as large tiles, which is what you want on a touch screen where a thin list is a thin target.',
           'On the register the side list is hidden on purpose. That screen needs its width for products, and on a square monitor every column matters.',
+          'The list carries your shop’s own name and logo at the top — the ones entered under Settings → Your company — and at the bottom the branch you are standing in, with the person signed in. Press the branch to change it; the list opens above it.',
         ],
         ar: [
           'طريقتان للوصول إلى كل شاشة. على اليسار قائمة مناسبة للفأرة؛ وزر «القائمة» يفتح الشاشات نفسها على شكل أيقونات كبيرة، وهو ما تحتاجه على شاشة اللمس حيث تكون القائمة الرفيعة هدفاً رفيعاً.',
           'في شاشة البيع تُخفى القائمة الجانبية عمداً. تلك الشاشة تحتاج عرضها للمنتجات، وعلى شاشة مربّعة يهمّ كل عمود.',
+          'تحمل القائمة اسم متجرك وشعاره في أعلاها — المُدخَلَين في الإعدادات ← شركتك — وفي أسفلها الفرع الذي تقف فيه، مع الشخص المسجّل دخوله. اضغط على الفرع لتغييره؛ تنفتح القائمة فوقه.',
         ],
       },
     },

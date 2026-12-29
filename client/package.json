@@ -26,6 +26,7 @@
     "@capacitor/share": "^7.0.4",
     "@capacitor/splash-screen": "^7.0.5",
     "@capacitor/status-bar": "^7.0.6",
+    "@fontsource-variable/rubik": "^6.0.0",
     "axios": "^1.18.1",
     "jsbarcode": "^3.12.3",
     "lucide-react": "^1.27.0",

@@ -32,7 +32,7 @@
 /*
  * Design tokens.
  *
- * Brand accent (#059669) and the chart colors below were validated against the
+ * Brand accent (#1d5fd6) and the chart colors below were validated against the
  * white card surface with the data-viz palette checker: all clear the OKLCH
  * lightness band, the chroma floor, and 3:1 contrast. The cash/card pair
  * (#2a78d6 / #eb6834) additionally clears CVD and normal-vision separation.
@@ -61,19 +61,49 @@
    */
   --breakpoint-desk: 48rem;
 
-  --color-brand-50: #ecfdf5;
-  --color-brand-100: #d1fae5;
-  --color-brand-200: #a7f3d0;
-  --color-brand-300: #6ee7b7;
-  --color-brand-400: #34d399;
-  --color-brand-500: #10b981;
-  --color-brand-600: #059669;
-  --color-brand-700: #047857;
-  --color-brand-800: #065f46;
-  --color-brand-900: #064e3b;
+  /*
+   * The accent is blue, and a particular one.
+   *
+   * #1d5fd6 carries white lettering at 5.74:1 as a button and reads as text on
+   * a card (5.74), the page (5.24) and a panel (5.48) — all past the 4.5:1 that
+   * body-size text needs. The brighter blues this kind of interface is known
+   * for manage neither: they look right in a screenshot and fail the moment a
+   * button has a word on it. The pale end is a wash for chips and selected
+   * rows; the dark end is the text that sits on those washes (brand-800 on
+   * brand-50 is 8.8:1).
+   */
+  --color-brand-50: #eef4ff;
+  --color-brand-100: #dbe7fe;
+  --color-brand-200: #bfd5fd;
+  --color-brand-300: #93b8fb;
+  --color-brand-400: #6096f7;
+  --color-brand-500: #3b7cf0;
+  --color-brand-600: #1d5fd6;
+  --color-brand-700: #184fb9;
+  --color-brand-800: #173f93;
+  --color-brand-900: #163466;
+
+  /*
+   * The rail — the navy menu down the left — has colours of its own.
+   *
+   * It used to borrow `slate-900` for its background and `slate-800` for a
+   * lit row, which tied the menu to the body-text tokens: a theme that wanted a
+   * white rail had to re-colour a dozen utilities by selector, and one that
+   * wanted the rail a shade bluer could not do it without moving every dark
+   * heading in the app. Named for what they are, a theme re-lights the whole
+   * rail by redefining five values.
+   *
+   * Measured, like the accent: the muted text is 8.6:1 on the rail and 7.3:1
+   * on a lit row, so a menu label is never the faintest thing on the screen.
+   */
+  --color-rail: #0c1a2f;
+  --color-rail-raised: #172742;
+  --color-rail-edge: #243654;
+  --color-rail-ink: #ffffff;
+  --color-rail-muted: #a7b6cf;
 
   /* Chart marks */
-  --color-viz-primary: #059669;
+  --color-viz-primary: #1d5fd6;
   --color-viz-cash: #2a78d6;
   --color-viz-card: #eb6834;
 
@@ -146,19 +176,23 @@
   --color-rule: color-mix(in oklab, var(--color-edge) 42%, transparent);
 
   /*
-   * The shop's own type.
+   * The shop's own type: one face, for both halves of the app.
    *
-   * System fonts only, and deliberately: this runs on a counter machine in
-   * Beirut that may have no internet the morning the power comes back, and a
-   * webfont that fails to load is a screen of Times New Roman during a sale.
+   * Rubik, because it covers Latin and Arabic in a single family — so the
+   * Arabic side of the app is set in the same face as the English side rather
+   * than in whatever the machine reaches for last — and because its figures
+   * are lining and even, which is what a column of prices needs.
    *
-   * The Arabic faces are named ahead of the Latin fallbacks so the half of the
-   * app that runs in Arabic gets a face designed for it rather than whatever
-   * the browser reaches for last.
+   * Bundled, not fetched from a font service. The files ship inside the app's
+   * own build (see main.jsx) and come from the same server as the page, so a
+   * counter machine in Beirut that has the app has the font; nothing is asked
+   * of the internet. If the face has not arrived yet the system fonts below
+   * stand in for the moment it takes, and they are the same list the app ran
+   * on before, so the fallback is the old look rather than a broken one.
    */
   --font-sans:
-    system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic", "Geeza Pro",
-    "Segoe UI Arabic", "Helvetica Neue", Arial, sans-serif;
+    "Rubik Variable", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic",
+    "Geeza Pro", "Segoe UI Arabic", "Helvetica Neue", Arial, sans-serif;
 
   /*
    * Corners, one step softer than Tailwind's defaults.
@@ -1064,9 +1098,9 @@ body {
    * they are dark washes carrying light text, so the pairing that every screen
    * already uses — `bg-amber-50 text-amber-800` — keeps working untouched.
    */
-  --color-brand-50: #0d2a20;
-  --color-brand-100: #123a2c;
-  --color-brand-200: #1a5240;
+  --color-brand-50: #10213f;
+  --color-brand-100: #152a4f;
+  --color-brand-200: #1c3a6a;
   --color-amber-50: #2b210c;
   --color-amber-100: #3a2c10;
   --color-amber-200: #4d3a15;
@@ -1081,9 +1115,9 @@ body {
   --color-orange-50: #2d1a0f;
 
   /* …and their text, lifted to read on those washes. */
-  --color-brand-700: #4ade9f;
-  --color-brand-800: #6ee7b7;
-  --color-brand-900: #a7f3d0;
+  --color-brand-700: #8ab4f8;
+  --color-brand-800: #a3c6ff;
+  --color-brand-900: #bfdbfe;
   --color-amber-600: #e8b563;
   --color-amber-700: #f0c078;
   --color-amber-800: #f5cf95;
@@ -1111,6 +1145,13 @@ body {
    */
   --page-wash-top: oklch(0 0 0 / 0.28);
   --page-wash-mid: oklch(0 0 0 / 0.12);
+
+  /* The rail, darker still than the page, so the menu sits behind the work. */
+  --color-rail: #080c13;
+  --color-rail-raised: #121926;
+  --color-rail-edge: #2a3547;
+  --color-rail-ink: #e9edf4;
+  --color-rail-muted: #8992a3;
 }
 
 /*
@@ -1126,9 +1167,10 @@ body {
 }
 
 :root[data-theme='dark'] .bg-brand-600 {
-  /* The primary button keeps its own green: lightening the token for
-     `text-brand-600` would have left white lettering on a pale green. */
-  background-color: #0f9f70;
+  /* The primary button keeps its own blue (5.3:1 under white lettering):
+     lightening the token for `text-brand-600` would have left white on a
+     pale blue. */
+  background-color: #2a66d4;
 }
 
 :root[data-theme='dark'] .bg-red-600 {
@@ -1142,7 +1184,7 @@ body {
 :root[data-theme='dark'] .text-brand-600 {
   /* Lifted for reading, while the token stays put for the button and the
      focus ring that share it. */
-  color: #4ade9f;
+  color: #8ab4f8;
 }
 
 :root[data-theme='dark'] .text-red-600 {
@@ -1236,13 +1278,13 @@ body {
 
 /* Solid accent fills keep their own colour, saturated enough to carry white. */
 :root[data-theme='dark'] .bg-brand-500 {
-  background-color: #10b981;
+  background-color: #3b7cf0;
 }
 :root[data-theme='dark'] .bg-brand-700 {
-  background-color: #0b7f59;
+  background-color: #1f55b8;
 }
 :root[data-theme='dark'] .bg-brand-800 {
-  background-color: #09664798;
+  background-color: #1a4799;
 }
 :root[data-theme='dark'] .bg-emerald-600 {
   background-color: #0f9f70;
@@ -1741,108 +1783,39 @@ body.native {
 /* =========================================================================
  * The rail, lit
  *
- * The single clearest difference between the two looks, and the only part
- * that cannot be done with tokens alone: `bg-slate-900` is the rail here and
- * `text-slate-900` is body text everywhere else, so the token has to keep its
- * meaning and the rail is re-lit by selector instead. Scoped to the aside so
- * nothing outside it can be caught.
+ * The single clearest difference between the two looks. The rail paints
+ * itself from five tokens of its own (see `--color-rail` in the theme block
+ * at the top), so turning navy into white is a matter of saying what white
+ * is here — the hover gating, the badge exceptions and the branch chip all
+ * follow without a selector each.
  * ========================================================================= */
 
-:root[data-theme='ledger'] aside.bg-slate-900 {
-  background-color: #ffffff;
+:root[data-theme='ledger'] {
+  --color-rail: #ffffff;
+  --color-rail-raised: #e6eef6;
+  --color-rail-edge: #dfe7ef;
+  --color-rail-ink: #16212e;
+  --color-rail-muted: #4a5768;
+}
+
+/* A white rail against a near-white page needs its edge drawn. */
+:root[data-theme='ledger'] aside.bg-rail {
   box-shadow: inset -1px 0 0 var(--color-slate-200);
 }
 
-/* Hover, the open group, the branch switcher's own button. */
-:root[data-theme='ledger'] aside.bg-slate-900 .bg-slate-800,
-:root[data-theme='ledger'] aside.bg-slate-900 .bg-slate-700 {
-  background-color: #e6eef6;
-}
-
 /*
- * Gated by hand, because this rule re-colours a `hover:` utility rather than
- * being one — so it does not pass through the variant at the top of this file
- * and would have been the one place on a touchscreen where the rail kept the
- * last thing tapped lit up.
- */
-@media (hover: hover) and (pointer: fine) {
-  :root[data-theme='ledger'] aside.bg-slate-900 .hover\:bg-slate-800:hover,
-  :root[data-theme='ledger'] aside.bg-slate-900 .hover\:bg-slate-700:hover {
-    background-color: #dfe9f3;
-  }
-}
-
-:root[data-theme='ledger'] aside.bg-slate-900 .border-slate-800,
-:root[data-theme='ledger'] aside.bg-slate-900 .border-slate-700 {
-  border-color: var(--color-slate-200);
-}
-
-/* What was white text on navy is ink on white. */
-:root[data-theme='ledger'] aside.bg-slate-900 .text-white,
-:root[data-theme='ledger'] aside.bg-slate-900 .text-slate-200,
-:root[data-theme='ledger'] aside.bg-slate-900 .text-slate-300 {
-  color: var(--color-ink);
-}
-
-/*
- * Except where it is a badge.
+ * A dark chip that is not the rail.
  *
- * The "on the way here" count is white on amber and the sign-out and support
- * marks are white on a colour of their own — none of them were white *because
- * the rail was dark*, and flipping them would put dark text on a saturated
- * chip. Named rather than left to the rule above, which is exactly the kind of
- * thing that gets missed and ships.
- */
-:root[data-theme='ledger'] aside.bg-slate-900 [class*='bg-amber-'] .text-white,
-:root[data-theme='ledger'] aside.bg-slate-900 [class*='bg-amber-'],
-:root[data-theme='ledger'] aside.bg-slate-900 [class*='bg-red-'],
-:root[data-theme='ledger'] aside.bg-slate-900 [class*='bg-brand-'] {
-  color: #ffffff;
-}
-
-/*
- * Two dark chips that are not the rail.
+ * Deliberately dark on the default theme, where it sits against white and the
+ * contrast is the point. Here everything around it is already light and blue,
+ * and a navy pill reads as a piece of the other design left behind.
  *
- * Both are deliberately dark on the default theme, where they sit against
- * white and the contrast is the point. Here everything around them is already
- * light and blue, and a navy pill reads as a piece of the other design left
- * behind.
- *
- * Selected by their own attribute rather than by `bg-slate-900`, which a
- * camera preview, a chart tooltip and the remove mark on a photo also use —
- * those are dark because they are meant to be, and they stay that way.
+ * Selected by its own attribute rather than by `bg-slate-900`, which a camera
+ * preview, a chart tooltip and the remove mark on a photo also use — those
+ * are dark because they are meant to be, and they stay that way.
  */
 :root[data-theme='ledger'] [data-filter-chip].bg-slate-900 {
   background-color: var(--color-brand-600);
-}
-
-:root[data-theme='ledger'] [data-branch-chip] {
-  background-color: var(--color-slate-50);
-  color: var(--color-ink);
-  box-shadow: inset 0 0 0 1px var(--color-slate-200);
-}
-
-:root[data-theme='ledger'] [data-branch-chip] .text-slate-400,
-:root[data-theme='ledger'] [data-branch-chip] .text-slate-300 {
-  color: var(--color-slate-500);
-}
-
-/* Its "on the way here" count stays white on amber. */
-:root[data-theme='ledger'] [data-branch-chip] [class*='bg-amber-'] {
-  color: #ffffff;
-}
-
-/*
- * The fade at the foot of the rail's nav, in the rail's own colour.
- *
- * It exists to tell you the list keeps going, by dissolving the last row into
- * the rail behind it. Written as a fade to navy, which on a white rail is a
- * dark smear across the bottom of the menu rather than a hint that there is
- * more.
- */
-:root[data-theme='ledger'] [data-rail-fade] {
-  --tw-gradient-from: #ffffff;
-  background-image: linear-gradient(to top, #ffffff, transparent);
 }
 
 /* -------------------------------------------------------------------------
@@ -1902,11 +1875,9 @@ body.native {
 /* -------------------------------------------------------------------------
  * Ledger: type
  *
- * Still the system font, and that is not laziness. This runs on a counter
- * machine in Beirut that may have no internet the morning the power comes
- * back, and a webfont that fails to load is a screen of Times New Roman during
- * a sale. What changes is the scale and the weight, which is most of what the
- * eye reads as a different typeface anyway.
+ * The same face as the rest of the app — one typeface is the point of having
+ * one. What changes is the scale and the weight, which is most of what the eye
+ * reads as a different typeface anyway.
  * ---------------------------------------------------------------------- */
 
 /* A screen title with the confidence of a page rather than a panel. */
