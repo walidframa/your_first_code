@@ -330,10 +330,12 @@ export const MANUAL = {
         en: [
           'The till keeps selling. Sales made while the connection is down are held on the device and sent up when it returns, and they are counted once — not once now and again later.',
           'What you cannot do while it is down is anything that needs the server to answer: reports, and looking a customer up. Selling, which is the thing you cannot postpone, carries on.',
+          'Held sales go only while somebody is signed in; if the sign-in has run out they wait for the next one, and go the moment it happens. If the server refuses one, a red bar says so with the server’s reason: Send again tries them once more, Show them lists each with its time, total and lines, and Forget removes one — only after it has been keyed in by hand, because the till holds the only record.',
         ],
         ar: [
           'يستمر الصندوق بالبيع. المبيعات التي تتم أثناء انقطاع الاتصال تُحفظ على الجهاز وتُرسل عند عودته، وتُحتسب مرة واحدة — لا مرة الآن ومرة لاحقاً.',
           'ما لا يمكنك فعله أثناء الانقطاع هو ما يحتاج جواباً من الخادم: التقارير والبحث عن زبون. أما البيع، وهو ما لا يمكن تأجيله، فيستمر.',
+          'المبيعات المحفوظة لا تُرسل إلا وأحدهم مسجّل دخوله؛ فإن انتهت الجلسة انتظرت التالية وأُرسلت لحظة حدوثها. وإن رفض الخادم إحداها ظهر شريط أحمر بسبب الرفض: «أعد الإرسال» يجرّبها مرة أخرى، و«أظهرها» يعرض كلاً منها بوقتها ومجموعها وبنودها، و«انسَ» يحذف واحدة — فقط بعد إدخالها يدوياً، لأن الصندوق يحمل السجل الوحيد.',
         ],
       },
     },

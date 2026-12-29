@@ -3876,6 +3876,178 @@ try {
     await page.waitForSelector('text=/cancel that invoice instead/', { timeout: 15000 });
   });
 
+  /*
+   * A sale the till held while the server was away must survive the sign-in
+   * running out. It did not: the catching-up timer kept running on the login
+   * screen, posted the held sales with no token, and filed the 401s that came
+   * back as the server refusing them — five real sales at a counter, money
+   * taken, nothing recorded. Both halves are checked: nothing is sent or
+   * condemned while nobody is signed in, and the moment somebody is, it goes.
+   */
+  const outbox = {
+    // The till's own store, exactly as client/src/lib/outbox.js writes it.
+    open: `new Promise((resolve, reject) => {
+      const req = indexedDB.open('pos-outbox', 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('sales')) db.createObjectStore('sales', { keyPath: 'ref' });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    })`,
+    read: () =>
+      page.evaluate(async (openSrc) => {
+        const db = await eval(openSrc);
+        const all = await new Promise((resolve, reject) => {
+          const tx = db.transaction('sales', 'readonly');
+          const r = tx.objectStore('sales').getAll();
+          tx.oncomplete = () => resolve(r.result || []);
+          tx.onerror = () => reject(tx.error);
+        });
+        db.close();
+        return all;
+      }, outbox.open),
+    put: (sales) =>
+      page.evaluate(
+        async ({ openSrc, sales }) => {
+          const db = await eval(openSrc);
+          await new Promise((resolve, reject) => {
+            const tx = db.transaction('sales', 'readwrite');
+            for (const sale of sales) tx.objectStore('sales').put(sale);
+            tx.oncomplete = resolve;
+            tx.onerror = () => reject(tx.error);
+          });
+          db.close();
+        },
+        { openSrc: outbox.open, sales },
+      ),
+    until: async (test, what) => {
+      for (let i = 0; i < 40; i += 1) {
+        const all = await outbox.read();
+        if (test(all)) return all;
+        await page.waitForTimeout(500);
+      }
+      throw new Error(`gave up waiting for ${what}`);
+    },
+    // Does the server hold this sale? A replay with its clientRef is answered
+    // with the sale that exists, before the cart is even looked at.
+    onServer: (ref) =>
+      page.evaluate(async (clientRef) => {
+        const res = await fetch('/api/orders', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${localStorage.getItem('pos_token')}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ items: [], clientRef }),
+        });
+        return res.ok && (await res.json()).alreadyHad === true;
+      }, ref),
+  };
+  const heldSale = {};
+
+  await step('a sale held while the server was away waits out an expired sign-in, and goes on the next', async () => {
+    await goTo('Register');
+    const product = await page.evaluate(async () => {
+      const h = { Authorization: `Bearer ${localStorage.getItem('pos_token')}` };
+      const list = await (await fetch('/api/products', { headers: h })).json();
+      const products = Array.isArray(list) ? list : list.products;
+      return products.find(
+        (p) =>
+          p.stock > 0 && !p.tracks_units && !p.is_service && !p.wallet_id && !p.is_sim && p.active !== 0,
+      );
+    });
+    if (!product) throw new Error('no plain product in stock to hold a sale of');
+
+    const stamp = Date.now();
+    const sale = (ref, agoMs, items) => ({
+      ref,
+      madeAt: new Date(stamp - agoMs).toISOString(),
+      total: product.price,
+      lines: [{ id: 'l1', name: product.name, quantity: 1, price: product.price, line_total: product.price }],
+      body: { items, discount: { mode: 'percent', value: 0 }, paymentMethod: 'card', payments: [], clientRef: ref },
+    });
+    const one = [{ productId: product.id, quantity: 1 }];
+    heldSale.waiting = `e2e-waiting-${stamp}`;
+    heldSale.condemned = `e2e-condemned-${stamp}`;
+    heldSale.hopeless = `e2e-hopeless-${stamp}`;
+    heldSale.productName = product.name;
+    await outbox.put([
+      // Held, and never yet tried.
+      sale(heldSale.waiting, 3_600_000, one),
+      // Filed as refused the way the old code did it, with no sign-in behind it.
+      {
+        ...sale(heldSale.condemned, 3_000_000, one),
+        refused: 'Missing or invalid authorization header',
+        refusedAt: new Date(stamp - 60_000).toISOString(),
+      },
+      // And one the server genuinely will not take: an empty cart.
+      {
+        ...sale(heldSale.hopeless, 2_400_000, []),
+        refused: 'Missing or invalid authorization header',
+        refusedAt: new Date(stamp - 60_000).toISOString(),
+      },
+    ]);
+
+    // Sign out, and give the timer a turn with nobody signed in.
+    await page.locator('button[aria-label="Log out"]:visible').first().click();
+    await page.waitForSelector('input[name=username]', { timeout: 15000 });
+    await page.waitForTimeout(11_000);
+
+    const signedOut = await outbox.read();
+    const waiting = signedOut.find((s) => s.ref === heldSale.waiting);
+    if (!waiting) throw new Error('the held sale was sent with nobody signed in');
+    if (waiting.refused) {
+      throw new Error(`the held sale was condemned while signed out: ${waiting.refused}`);
+    }
+
+    // Signing in is the moment it goes — no button, no ten-second wait.
+    await signIn('admin');
+    await outbox.until(
+      (all) => !all.some((s) => s.ref === heldSale.waiting),
+      'the held sale to be sent after signing in',
+    );
+    if (!(await outbox.onServer(heldSale.waiting))) {
+      throw new Error('the held sale left the till but is not on the server');
+    }
+
+    // The two filed as refused still wait for a person, and the bar says so.
+    await page.waitForSelector('[data-refused-bar]', { timeout: 15000 });
+    await page.waitForSelector('text=/2 sales the server would not take/', { timeout: 15000 });
+  });
+
+  await step('the red bar sends them again, and one that will never go can be forgotten once keyed in', async () => {
+    await page.click('[data-show-refused]');
+    await page.waitForSelector('[data-refused-sale]', { timeout: 15000 });
+    const listed = await page.locator('[data-refused-sale]').allInnerTexts();
+    if (listed.length !== 2) throw new Error(`${listed.length} sales listed, not 2`);
+    if (!listed.some((t) => t.includes(heldSale.productName) && t.includes('Missing or invalid authorization header'))) {
+      throw new Error(`the list does not say what was sold or what the server said:\n${listed.join('\n')}`);
+    }
+
+    await page.click('[data-resend]');
+    // The one that only lacked a sign-in goes; the empty cart is refused again,
+    // this time for its real reason.
+    const after = await outbox.until(
+      (all) =>
+        !all.some((s) => s.ref === heldSale.condemned) &&
+        /at least one item/.test(all.find((s) => s.ref === heldSale.hopeless)?.refused || ''),
+      'the resend to settle',
+    );
+    if (after.filter((s) => s.refused).length !== 1) throw new Error('more than the hopeless sale is still refused');
+    if (!(await outbox.onServer(heldSale.condemned))) {
+      throw new Error('the sale that only lacked a sign-in is not on the server after Send again');
+    }
+
+    // Forget the hopeless one — asked first, in words, because this is the only copy.
+    await page.waitForSelector('text=/One sale the server would not take/', { timeout: 15000 });
+    await page.locator('[data-refused-sale] [data-forget-sale]').first().click();
+    await confirmDialog('Forget this sale?', 'Forget it');
+    await page.waitForSelector('[data-refused-bar]', { state: 'detached', timeout: 15000 });
+    const left = await outbox.read();
+    if (left.some((s) => String(s.ref).startsWith('e2e-'))) throw new Error('a test sale is still in the outbox');
+  });
+
   await step('the cashbox closes against a blind count', async () => {
     await goTo('Register');
     /*
