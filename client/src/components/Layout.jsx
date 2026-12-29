@@ -8,6 +8,7 @@ import { TabsProvider } from '../context/TabsContext';
 import OfflineBar from './OfflineBar';
 import { useT } from '../context/LanguageContext';
 import { useBranch } from '../context/BranchContext';
+import { useSettings } from '../context/SettingsContext';
 import {
   ChevronRight,
   LayoutGrid,
@@ -55,7 +56,7 @@ function NavItem({ to, label, icon: Icon, end, expanded, dense = false }) {
           expanded ? cx(dense ? 'h-9' : 'h-10', 'gap-3 px-3') : 'h-11 justify-center px-0',
           isActive
             ? 'bg-brand-600 text-white shadow-sm'
-            : 'text-slate-400 hover:bg-slate-800 hover:text-white',
+            : 'text-rail-muted hover:bg-rail-raised hover:text-rail-ink',
         )
       }
     >
@@ -75,6 +76,18 @@ export default function Layout() {
   const { pathname } = useLocation();
   const { branchId, viewingAll } = useBranch();
   const t = useT();
+
+  /*
+   * The shop's own name and mark at the head of the rail.
+   *
+   * The same two settings the receipts and the sign-in page already use, so
+   * the menu says whose shop this is in the shop's own words rather than the
+   * product's. Until the settings arrive — a few hundred milliseconds after
+   * signing in — the product name stands in, so the rail never has a blank.
+   */
+  const { settings } = useSettings();
+  const shopName = settings?.company_name || 'Front Desk';
+  const shopLogo = settings?.company_logo_url || '';
 
   /*
    * Find anything, from anywhere. The box itself lives on the dashboard and
@@ -253,17 +266,28 @@ export default function Layout() {
       {showRail && (
       <aside
         className={cx(
-          'no-print hidden shrink-0 flex-col bg-slate-900 py-3 transition-[width] duration-150 desk:flex',
+          'no-print hidden shrink-0 flex-col bg-rail py-3 transition-[width] duration-150 desk:flex',
           expanded ? 'w-[244px] px-3' : 'w-[68px] px-2.5',
         )}
       >
         <div className={cx('mb-3 flex items-center', expanded ? 'gap-2.5 px-1' : 'justify-center')}>
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-white">
-            <Store size={19} />
-          </div>
+          {shopLogo ? (
+            /* The shop's logo, in the frame the mark would have had. Cropped to
+               fill rather than letterboxed: a logo made for a receipt arrives at
+               any shape, and a thin strip in a square frame looks like a bug. */
+            <img
+              src={shopLogo}
+              alt=""
+              className="h-9 w-9 shrink-0 rounded-xl bg-white object-cover"
+            />
+          ) : (
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-white shadow-sm">
+              <Store size={19} />
+            </div>
+          )}
           {expanded && (
-            <span className="min-w-0 flex-1 truncate text-sm font-semibold text-white">
-              Front Desk
+            <span className="min-w-0 flex-1 truncate text-sm font-semibold text-rail-ink" title={shopName}>
+              {shopName}
             </span>
           )}
           {/* Wide, it sits beside the name and costs no row. Narrow there is no
@@ -274,7 +298,7 @@ export default function Layout() {
               onClick={() => chooseExpanded(false)}
               aria-label={t('Collapse the menu')}
               title={t('Collapse the menu')}
-              className="shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+              className="shrink-0 rounded-lg p-1.5 text-rail-muted transition hover:bg-rail-raised hover:text-rail-ink"
             >
               <PanelLeftClose size={17} />
             </button>
@@ -286,13 +310,11 @@ export default function Layout() {
             onClick={() => chooseExpanded(true)}
             aria-label={t('Expand the menu')}
             title={t('Expand the menu')}
-            className="mb-2 flex h-9 w-full items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white"
+            className="mb-2 flex h-9 w-full items-center justify-center rounded-lg text-rail-muted transition hover:bg-rail-raised hover:text-rail-ink"
           >
             <PanelLeftOpen size={17} />
           </button>
         )}
-
-        <BranchSwitcher expanded={expanded} />
 
         <nav className="flex w-full flex-col gap-1">
           {/* Above the menu, because it is the shorter way to most of what the
@@ -304,7 +326,7 @@ export default function Layout() {
             aria-label={t('Search')}
             data-open-search=""
             className={cx(
-              'group relative flex items-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white',
+              'group relative flex items-center rounded-lg text-rail-muted transition hover:bg-rail-raised hover:text-rail-ink',
               expanded ? 'h-10 gap-3 px-3' : 'h-11 justify-center px-0',
             )}
           >
@@ -312,7 +334,7 @@ export default function Layout() {
             {expanded && <span className="truncate text-sm font-medium">{t('Search')}</span>}
             {expanded && (
               <kbd
-                className="ms-auto rounded border border-slate-700 px-1.5 py-0.5 font-sans text-[10px] font-medium text-slate-500"
+                className="ms-auto rounded border border-rail-edge px-1.5 py-0.5 font-sans text-[10px] font-medium text-rail-muted"
                 aria-hidden="true"
               >
                 Ctrl K
@@ -359,8 +381,8 @@ export default function Layout() {
                         className={cx(
                           'group flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium transition',
                           open
-                            ? 'bg-slate-800 text-white'
-                            : 'text-slate-400 hover:bg-slate-800 hover:text-white',
+                            ? 'bg-rail-raised text-rail-ink'
+                            : 'text-rail-muted hover:bg-rail-raised hover:text-rail-ink',
                         )}
                       >
                         {GroupIcon && <GroupIcon size={18} className="shrink-0" aria-hidden="true" />}
@@ -380,7 +402,7 @@ export default function Layout() {
                         />
                       </button>
                     ) : (
-                      <div className="mx-3 mb-1 border-t border-slate-700/70" aria-hidden="true" />
+                      <div className="mx-3 mb-1 border-t border-rail-edge" aria-hidden="true" />
                     )}
                     {/*
                       * Kept in the page rather than unmounted, so it can fold
@@ -410,7 +432,7 @@ export default function Layout() {
                  theme — named so a theme can say what its rail is instead of
                  this hard-coding navy and smudging a white one. */
               data-rail-fade=""
-              className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-slate-900 to-transparent"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-rail to-transparent"
             />
           </div>
         )}
@@ -425,7 +447,7 @@ export default function Layout() {
               aria-label={t('Hide the menu')}
               title={t('Hide the menu')}
               className={cx(
-                'flex h-9 w-full items-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white',
+                'flex h-9 w-full items-center rounded-lg text-rail-muted transition hover:bg-rail-raised hover:text-rail-ink',
                 expanded ? 'gap-3 px-3' : 'justify-center',
               )}
             >
@@ -434,34 +456,46 @@ export default function Layout() {
             </button>
           )}
 
-          <div className="border-t border-slate-800 pt-2">
+          <div className="border-t border-rail-edge pt-3">
+            {/*
+              * Which shop this is, at the foot of the menu.
+              *
+              * It used to sit under the logo, as a small chip. Down here it has
+              * the room to be read as what it is — the place every figure on
+              * the screen belongs to — and it keeps company with the other
+              * fact about "who and where": the person signed in. The list it
+              * opens goes upward, because there is nothing below it.
+              */}
+            <BranchSwitcher expanded={expanded} look="block" drop="up" />
+
             <div
-              className={cx('flex items-center', expanded ? 'gap-2.5 px-2 py-1' : 'justify-center')}
+              className={cx(
+                'flex items-center',
+                expanded ? 'gap-2.5 px-1 py-1' : 'flex-col gap-1',
+              )}
               title={expanded ? undefined : `${user.name} · ${user.role}`}
             >
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-700 text-[11px] font-semibold text-white">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-rail-raised text-[11px] font-semibold text-rail-ink">
                 {initials}
               </div>
               {expanded && (
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-white">{user.name}</p>
-                  <p className="truncate text-[11px] text-slate-400 capitalize">{user.role}</p>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-rail-ink">{user.name}</p>
+                  <p className="truncate text-[11px] text-rail-muted capitalize">{user.role}</p>
                 </div>
               )}
+              {/* Beside the name rather than on a row of its own: the way out
+                  belongs to the person leaving, and a rail a row shorter is a
+                  rail that fits one more screen above the fold. */}
+              <button
+                onClick={logout}
+                title={t('Log out')}
+                aria-label={t('Log out')}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-rail-muted transition hover:bg-rail-raised hover:text-rail-ink"
+              >
+                <LogOut size={17} />
+              </button>
             </div>
-
-            <button
-              onClick={logout}
-              title={t('Log out')}
-              aria-label={t('Log out')}
-              className={cx(
-                'mt-1 flex h-9 w-full items-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white',
-                expanded ? 'gap-3 px-3' : 'justify-center',
-              )}
-            >
-              <LogOut size={17} />
-              {expanded && <span className="text-sm font-medium">{t('Log out')}</span>}
-            </button>
           </div>
         </div>
       </aside>

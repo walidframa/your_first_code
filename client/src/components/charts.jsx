@@ -3,7 +3,7 @@ import { cx, money } from './ui';
 
 /*
  * Chart colors are the validated tokens from index.css:
- *   viz-primary #059669  (single-series magnitude / trend)
+ *   viz-primary #1d5fd6  (single-series magnitude / trend)
  *   viz-cash    #2a78d6  · viz-card #eb6834  (the only 2-series categorical pair)
  * Marks follow the shared spec: bars capped in thickness with a 4px rounded
  * data-end, hairline solid axes, 2px surface gaps, labels in ink not series color.

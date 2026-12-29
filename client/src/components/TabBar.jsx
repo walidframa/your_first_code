@@ -2,6 +2,27 @@ import { useNavigate } from 'react-router';
 import { ArrowLeft, X } from 'lucide-react';
 import { useTabs } from '../context/TabsContext';
 import { cx } from './ui';
+import { ADMIN_NAV, COUNTER_NAV } from '../lib/nav';
+
+/*
+ * The icon a tab wears: the same one its screen has in the menu.
+ *
+ * Looked up rather than stored on the tab, so a tab restored from an earlier
+ * session picks up whatever the menu shows today. An exact match first, then
+ * the longest menu entry the path sits under — a product's edit screen wears
+ * the Products icon, a repair the Repairs one. The register is excluded from
+ * the prefix match because every path sits under "/".
+ */
+const MENU_ITEMS = [...COUNTER_NAV, ...ADMIN_NAV.flatMap((group) => group.items)];
+
+function iconFor(path) {
+  const exact = MENU_ITEMS.find((item) => item.to === path);
+  if (exact) return exact.icon;
+  const under = MENU_ITEMS.filter((item) => item.to !== '/' && path.startsWith(`${item.to}/`)).sort(
+    (a, b) => b.to.length - a.to.length,
+  )[0];
+  return under?.icon ?? null;
+}
 
 /**
  * Back, and the pages that are open.
@@ -41,6 +62,7 @@ export default function TabBar() {
       <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
         {tabs.map((tab) => {
           const current = tab.path === active;
+          const Icon = iconFor(tab.path);
           return (
             <div
               key={tab.path}
@@ -66,10 +88,17 @@ export default function TabBar() {
               <button
                 type="button"
                 onClick={() => open(tab.path)}
-                className="max-w-[14rem] truncate"
+                className="flex max-w-[14rem] items-center gap-1.5"
                 aria-current={current ? 'page' : undefined}
               >
-                {tab.title}
+                {Icon && (
+                  <Icon
+                    size={14}
+                    className={cx('shrink-0', current ? 'text-brand-600' : 'text-slate-400')}
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="truncate">{tab.title}</span>
               </button>
               <button
                 type="button"

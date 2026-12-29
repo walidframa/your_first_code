@@ -1,6 +1,12 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
+/*
+ * The app's typeface, bundled. Imported ahead of the stylesheet that names it
+ * so the face is declared before anything asks for it — see `--font-sans` in
+ * index.css for why it is shipped with the app rather than fetched.
+ */
+import '@fontsource-variable/rubik';
 import './index.css';
 import App from './App.jsx';
 import { AuthProvider } from './context/AuthContext.jsx';

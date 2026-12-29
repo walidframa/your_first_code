@@ -16,7 +16,17 @@ import { cx } from './ui';
  * is nothing to choose, and a dropdown that refuses every choice is worse than
  * plain text.
  */
-export default function BranchSwitcher({ expanded }) {
+/**
+ * @param {object} props
+ * @param {boolean} props.expanded  Wide enough for a name beside the icon.
+ * @param {'chip'|'block'} [props.look]  `chip` is the compact pill the top bar
+ *   wears; `block` is the identity card at the foot of the rail — the branch
+ *   name as a line of its own with a caption under it, the way the shop's
+ *   name sits at the top.
+ * @param {'down'|'up'} [props.drop]  Which way the list opens. At the foot of
+ *   the rail there is no room below, so it opens upward.
+ */
+export default function BranchSwitcher({ expanded, look = 'chip', drop = 'down' }) {
   const { branch, branches, canSwitch, switchTo, incoming, loaded, viewingAll, setViewingAll, total } =
     useBranch();
   const [open, setOpen] = useState(false);
@@ -55,18 +65,33 @@ export default function BranchSwitcher({ expanded }) {
      than "MAIN" does. The full name stays in the title and on wider screens. */
   const short = viewingAll ? 'All' : branch.code || branch.name;
 
+  const block = look === 'block';
+  /*
+   * What the second line of the block says. The name alone is the chip's job;
+   * the block has room to say what kind of place this is, and — when a box is
+   * on its way — the one thing about it worth knowing before opening Stock.
+   */
+  const caption = viewingAll
+    ? 'Every branch, reading only'
+    : incoming > 0
+      ? `${incoming} on the way here`
+      : 'Current branch';
+
   if (!canSwitch) {
     return (
       <div
         data-branch-chip=""
         title={label}
         className={cx(
-          'mb-2 flex items-center rounded-lg bg-slate-800/60 py-1.5 text-slate-300',
+          'mb-2 flex items-center rounded-lg bg-rail-raised/60 text-rail-ink',
+          block ? 'py-2' : 'py-1.5',
           expanded ? 'gap-2 px-2.5' : 'justify-center px-1',
         )}
       >
-        <Store size={14} className="shrink-0 text-slate-400" />
-        {expanded && <span className="truncate text-xs font-medium">{label}</span>}
+        <Store size={block ? 16 : 14} className="shrink-0 text-rail-muted" />
+        {expanded && (
+          <span className={cx('truncate font-medium', block ? 'text-sm' : 'text-xs')}>{label}</span>
+        )}
       </div>
     );
   }
@@ -80,26 +105,49 @@ export default function BranchSwitcher({ expanded }) {
         aria-label={`Branch: ${label}. Change branch`}
         aria-expanded={open}
         className={cx(
-          'flex w-full items-center rounded-lg bg-slate-800 py-1.5 text-slate-200 transition hover:bg-slate-700',
-          expanded ? 'gap-2 px-2.5' : 'justify-center px-1',
+          'flex w-full items-center text-rail-ink transition hover:bg-rail-edge',
+          block ? 'rounded-xl bg-rail-raised' : 'rounded-lg bg-rail-raised py-1.5',
+          block && (expanded ? 'gap-2.5 p-2' : 'justify-center py-2'),
+          !block && (expanded ? 'gap-2 px-2.5' : 'justify-center px-1'),
         )}
       >
-        <Store size={14} className="shrink-0 text-brand-400" />
-        {expanded && (
+        {/* The block's icon is solid, like the shop's mark at the head of the
+            rail: a tint would read on navy and vanish on a white rail. */}
+        {block ? (
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-white">
+            <Store size={16} />
+          </span>
+        ) : (
+          <Store size={14} className="shrink-0 text-brand-400" />
+        )}
+        {expanded && block && (
+          <>
+            <span className="min-w-0 flex-1 text-left">
+              <span className="block truncate text-sm font-semibold leading-tight">{label}</span>
+              <span className="block truncate text-[11px] leading-tight text-rail-muted">{caption}</span>
+            </span>
+            <ChevronDown
+              size={14}
+              className={cx('shrink-0 text-rail-muted transition-transform', drop === 'up' && 'rotate-180')}
+            />
+          </>
+        )}
+        {expanded && !block && (
           <>
             <span className="min-w-0 flex-1 truncate text-left text-xs font-medium">
               <span className="sm:hidden">{short}</span>
               <span className="hidden sm:inline">{label}</span>
             </span>
-            <ChevronDown size={13} className="shrink-0 text-slate-400" />
+            <ChevronDown size={13} className="shrink-0 text-rail-muted" />
           </>
         )}
         {/*
           * A box waiting to be received is stock this shop cannot sell yet, so
           * it is worth a mark on the rail rather than only on the screen nobody
-          * has opened.
+          * has opened. The block already says so in words when it is wide, so
+          * the count sits on it only when there is no room for the words.
           */}
-        {incoming > 0 && (
+        {incoming > 0 && !(block && expanded) && (
           <span
             className={cx(
               'flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold text-white',
@@ -113,7 +161,12 @@ export default function BranchSwitcher({ expanded }) {
       </button>
 
       {open && (
-        <div className="absolute top-full left-0 z-50 mt-1 w-56 overflow-hidden rounded-xl bg-white py-1 shadow-xl ring-1 ring-slate-900/10">
+        <div
+          className={cx(
+            'absolute left-0 z-50 w-56 overflow-hidden rounded-xl bg-white py-1 shadow-xl ring-1 ring-slate-900/10',
+            drop === 'up' ? 'bottom-full mb-1' : 'top-full mt-1',
+          )}
+        >
           <p className="px-3 py-1.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
             Branch
           </p>
