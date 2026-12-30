@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useT } from '../context/LanguageContext';
 import { COUNTER_NAV, allowedGroups, allowedItems } from '../lib/nav';
 import { useLicence } from '../context/LicenceContext';
+import { useBranch } from '../context/BranchContext';
 import { cx } from '../components/ui';
 import AppSearch from '../components/AppSearch';
 
@@ -191,7 +192,10 @@ export default function Menu() {
    * browser, so the six follow whoever set them to the office laptop.
    */
   const groups = allowedGroups(can, hasModule, isAdmin);
-  const counter = allowedItems(COUNTER_NAV, can, hasModule, isAdmin);
+  const { atWarehouse } = useBranch();
+  const counter = allowedItems(COUNTER_NAV, can, hasModule, isAdmin).filter(
+    (item) => !(atWarehouse && item.to === '/'),
+  );
 
   const starred = new Set(user?.favourites || []);
   const toggle = (to) => {

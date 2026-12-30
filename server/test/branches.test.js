@@ -1328,3 +1328,115 @@ test('a cashier cannot delete a branch', async () => {
   const refused = await req('POST', `/branches/${saida.id}/delete`, null, cashierToken);
   assert.equal(refused.status, 403);
 });
+
+/*
+ * A warehouse: a branch that holds stock and sells none of it.
+ */
+let depot;
+
+test('a branch can be opened as a warehouse, and gets no drawer', async () => {
+  const made = await req('POST', '/branches', { name: 'Depot', code: 'DEP', is_warehouse: true }, adminToken);
+  assert.equal(made.status, 201, made.json?.error);
+  depot = made.json.branch;
+  assert.equal(depot.is_warehouse, true);
+
+  // No till: nobody takes money there, so there is nothing to count at night.
+  const tills = (await req('GET', '/accounts/registry', null, adminToken, depot.id)).json.registry.cash;
+  assert.ok(!tills.some((t) => t.name.includes('Depot')), 'a warehouse has no drawer of its own');
+
+  // And the branch list names it, so every screen knows where "the warehouse" is.
+  const listed = (await req('GET', '/branches', null, adminToken)).json;
+  assert.equal(listed.warehouse?.id, depot.id);
+  assert.equal(listed.warehouse?.name, 'Depot');
+  assert.ok(listed.branches.find((b) => b.id === depot.id)?.is_warehouse);
+});
+
+test('nothing is rung up at a warehouse', async () => {
+  const made = await makeProduct(5, depot.id);
+  const refused = await req(
+    'POST',
+    '/orders',
+    { items: [{ productId: made.id, quantity: 1 }], paymentMethod: 'card' },
+    adminToken,
+    depot.id,
+  );
+  assert.equal(refused.status, 400);
+  assert.match(refused.json.error, /Depot is a warehouse/);
+
+  // Nor a sales invoice; a purchase invoice is how stock gets in, and stays allowed.
+  const invoice = await req(
+    'POST',
+    '/documents',
+    { docType: 'sales_invoice', items: [{ productId: made.id, quantity: 1 }] },
+    adminToken,
+    depot.id,
+  );
+  assert.equal(invoice.status, 400);
+  assert.match(invoice.json.error, /warehouse/);
+});
+
+test('a shop’s list says how many are in the warehouse', async () => {
+  const made = await makeProduct(12, depot.id);
+  const atMain = (await req('GET', '/products', null, adminToken, mainBranch.id)).json.products.find(
+    (p) => p.id === made.id,
+  );
+  assert.equal(atMain.stock, 0, 'none on the shop shelf');
+  assert.equal(atMain.warehouse_stock, 12, 'but the list says what the warehouse holds');
+
+  // Standing at the warehouse, the figure is simply the shelf.
+  const atDepot = (await req('GET', '/products', null, adminToken, depot.id)).json.products.find(
+    (p) => p.id === made.id,
+  );
+  assert.equal(atDepot.stock, 12);
+  assert.equal(atDepot.warehouse_stock, undefined, 'the warehouse does not report itself twice');
+});
+
+test('a shop pulls stock from the warehouse without walking over there', async () => {
+  const made = await makeProduct(10, depot.id);
+  const sent = await req(
+    'POST',
+    '/stock-transfers',
+    { fromBranchId: depot.id, toBranchId: mainBranch.id, items: [{ productId: made.id, quantity: 4 }] },
+    adminToken,
+    mainBranch.id,
+  );
+  assert.equal(sent.status, 201, sent.json?.error);
+  assert.equal(sent.json.transfer.from_branch_id, depot.id);
+  assert.equal((await product(made.sku, depot.id)).stock, 6, 'left the warehouse shelf');
+
+  const received = await req(
+    'POST',
+    `/stock-transfers/${sent.json.transfer.id}/receive`,
+    {},
+    adminToken,
+    mainBranch.id,
+  );
+  assert.equal(received.status, 200, received.json?.error);
+  assert.equal((await product(made.sku, mainBranch.id)).stock, 4, 'and landed on the shop shelf');
+});
+
+test('but not from another shop’s shelf', async () => {
+  const made = await makeProduct(3, saida.id);
+  const refused = await req(
+    'POST',
+    '/stock-transfers',
+    { fromBranchId: saida.id, toBranchId: mainBranch.id, items: [{ productId: made.id, quantity: 1 }] },
+    adminToken,
+    mainBranch.id,
+  );
+  assert.equal(refused.status, 400);
+  assert.match(refused.json.error, /branch you are at, or from the warehouse/);
+});
+
+test('the main branch cannot be made the warehouse', async () => {
+  const refused = await req('PUT', `/branches/${mainBranch.id}`, { is_warehouse: true }, adminToken);
+  assert.equal(refused.status, 400);
+  assert.match(refused.json.error, /main branch/);
+
+  // An ordinary branch can be, and back again.
+  const marked = await req('PUT', `/branches/${saida.id}`, { is_warehouse: true }, adminToken);
+  assert.equal(marked.status, 200, marked.json?.error);
+  assert.equal(marked.json.branch.is_warehouse, true);
+  const unmarked = await req('PUT', `/branches/${saida.id}`, { is_warehouse: false }, adminToken);
+  assert.equal(unmarked.json.branch.is_warehouse, false);
+});

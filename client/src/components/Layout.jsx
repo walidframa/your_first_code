@@ -74,7 +74,7 @@ function NavItem({ to, label, icon: Icon, end, expanded, dense = false }) {
 export default function Layout() {
   const { user, logout, can } = useAuth();
   const { pathname } = useLocation();
-  const { branchId, viewingAll } = useBranch();
+  const { branchId, viewingAll, atWarehouse } = useBranch();
   const t = useT();
 
   /*
@@ -137,7 +137,8 @@ export default function Layout() {
    * while I do the books" and "I want it while I am serving" are different
    * answers from the same person.
    */
-  const onRegister = pathname === '/';
+  /* At the warehouse the home screen is not a register, so the rail stays. */
+  const onRegister = pathname === '/' && !atWarehouse;
   const [railOnRegister, setRailOnRegister] = useState(
     () => localStorage.getItem('pos_nav_on_register') === 'true',
   );
@@ -166,7 +167,10 @@ export default function Layout() {
    */
   const { hasModule } = useLicence();
   const isAdmin = user?.role === 'admin';
-  const counter = allowedItems(COUNTER_NAV, can, hasModule, isAdmin);
+  /* A warehouse has no counter, so the register is not offered there. */
+  const counter = allowedItems(COUNTER_NAV, can, hasModule, isAdmin).filter(
+    (item) => !(atWarehouse && item.to === '/'),
+  );
   const admin = allowedGroups(can, hasModule, isAdmin);
 
   /*

@@ -1,4 +1,6 @@
-import { Navigate, Route } from 'react-router';
+import { Link, Navigate, Route } from 'react-router';
+import { Warehouse } from 'lucide-react';
+import { useBranch } from './context/BranchContext';
 import MenuPage from './pages/Menu';
 import ProtectedRoute from './components/ProtectedRoute';
 import Transfers from './pages/Transfers';
@@ -69,8 +71,52 @@ const HOME_ORDER = [
   ['users', '/admin/users'],
 ];
 
+/**
+ * Standing at the warehouse: there is no register to show, because nothing is
+ * sold there. What there is to do is said plainly, with the way to each.
+ */
+function WarehouseHome({ branch }) {
+  const { can } = useAuth();
+  const ways = [
+    can('transfer_stock') && ['/admin/stock-transfers', 'Move stock', 'Send stock to a shop, or receive a delivery'],
+    can('inventory') && ['/admin/inventory', 'Inventory', 'What is on these shelves'],
+    can('documents') && ['/admin/documents', 'Documents', 'Book a purchase invoice in here'],
+  ].filter(Boolean);
+  return (
+    <div className="flex h-full items-center justify-center p-8" data-warehouse-home="">
+      <div className="w-full max-w-md text-center">
+        <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-50 text-brand-700">
+          <Warehouse size={24} />
+        </span>
+        <h1 className="mt-4 text-lg font-semibold text-slate-900">{branch?.name} is the warehouse</h1>
+        <p className="mt-1 text-sm text-slate-500">
+          Nothing is sold here, so there is no register. Stock leaves on a transfer to a shop and is
+          sold there.
+        </p>
+        {ways.length > 0 && (
+          <ul className="mt-6 space-y-2 text-left">
+            {ways.map(([to, label, hint]) => (
+              <li key={to}>
+                <Link
+                  to={to}
+                  className="block rounded-xl bg-white px-4 py-3 ring-1 ring-edge transition hover:bg-slate-50"
+                >
+                  <span className="block text-sm font-medium text-slate-800">{label}</span>
+                  <span className="block text-xs text-slate-500">{hint}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function Landing() {
   const { can } = useAuth();
+  const { atWarehouse, branch } = useBranch();
+  if (atWarehouse) return <WarehouseHome branch={branch} />;
   if (can('register')) return <Checkout />;
 
   const target = HOME_ORDER.find(([permission]) => permission !== 'register' && can(permission));

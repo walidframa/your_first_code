@@ -6,6 +6,7 @@ import { averageCostMap, costingFor, lastCostMap } from '../lib/costing.js';
 import { barcodeMap, barcodesFor, barcodesFromBody, generateBarcode, setBarcodes } from '../lib/barcodes.js';
 import { clearStockEverywhere, setStock, stockAt, stockByBranch, stockMap, stockByBranchMap } from '../lib/stock.js';
 import { branchScope } from '../lib/branchScope.js';
+import { warehouseBranchId } from '../lib/branches.js';
 import { addStarterCategories } from '../lib/starterCategories.js';
 import {
   availableBundles,
@@ -552,6 +553,14 @@ router.get('/', requireAuth, (req, res) => {
   /* The whole company, but branch by branch — a sum hides where the stock is. */
   const byBranch = scope === null ? stockByBranchMap() : null;
   /*
+   * What the warehouse holds, on every row of a shop's list. A shop that is
+   * down to two of something wants to know whether to order or to ask the
+   * warehouse, and that is a different answer from "4 at other branches".
+   * Left off when there is no warehouse, or when this list IS the warehouse.
+   */
+  const warehouse = warehouseBranchId();
+  const inWarehouse = warehouse && scope !== null && scope !== warehouse ? stockMap(warehouse) : null;
+  /*
    * Which of these are made of other products, in one query rather than one per
    * row. A bundle's own shelf is always empty, so the register needs to be told
    * how many can be made up or it will show every pack as out of stock.
@@ -588,6 +597,7 @@ router.get('/', requireAuth, (req, res) => {
         avg_cost: averages.get(p.id) ?? null,
         last_cost: last?.cost ?? null,
         ...(byBranch && !p.wallet_id ? { stock_by_branch: byBranch.get(p.id) || [] } : {}),
+        ...(inWarehouse && !p.wallet_id ? { warehouse_stock: inWarehouse.get(p.id) ?? 0 } : {}),
         last_cost_at: last?.at ?? null,
         last_cost_ref: last?.reference ?? null,
         /* Always an array, so the screen never has to tell "none" from "not

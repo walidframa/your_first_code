@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { parseImeiList } from '../lib/units.js';
 import { branchParams } from '../lib/branchScope.js';
+import { branchById, isWarehouse } from '../lib/branches.js';
 import { db, transaction } from '../db.js';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
 import { getSettings } from '../lib/settings.js';
@@ -184,6 +185,12 @@ router.post('/', requireAuth, requirePermission('documents'), (req, res) => {
 
   const type = DOC_TYPES[docType];
   if (!type) return res.status(400).json({ error: 'Unknown document type' });
+  /* A warehouse sells nothing: its stock leaves on a transfer to a shop. */
+  if (type.party === 'customer' && type.stock < 0 && isWarehouse(req.branchId)) {
+    return res.status(400).json({
+      error: `${branchById(req.branchId)?.name || 'This branch'} is a warehouse — move the stock to a shop and sell it there`,
+    });
+  }
 
   /*
    * Whose paper it is: the kind the type expects unless the form says the

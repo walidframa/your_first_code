@@ -25,22 +25,51 @@ export function listBranches({ activeOnly = false } = {}) {
        ORDER BY b.is_main DESC, b.name`,
     )
     .all(activeOnly ? 1 : 0)
-    .map((b) => ({ ...b, is_main: !!b.is_main, active: !!b.active }));
+    .map((b) => ({ ...b, is_main: !!b.is_main, active: !!b.active, is_warehouse: !!b.is_warehouse }));
 }
 
 export function branchById(id) {
   const row = db.prepare('SELECT * FROM branches WHERE id = ?').get(id);
-  return row ? { ...row, is_main: !!row.is_main, active: !!row.active } : null;
+  return row
+    ? { ...row, is_main: !!row.is_main, active: !!row.active, is_warehouse: !!row.is_warehouse }
+    : null;
 }
 
-export function createBranch({ name, code = null, phone = null, address = null }) {
+/**
+ * The warehouse, if the company has one: the first open branch marked as one.
+ *
+ * Null for a shop without a warehouse, which is most shops, and everything
+ * that asks treats null as "there is no such shelf to mention".
+ */
+export function warehouseBranchId() {
+  return (
+    db.prepare('SELECT id FROM branches WHERE is_warehouse = 1 AND active = 1 ORDER BY id LIMIT 1').get()?.id ??
+    null
+  );
+}
+
+/** Whether this branch is a warehouse: a shelf with no counter. */
+export function isWarehouse(branchId) {
+  if (!branchId) return false;
+  return !!db.prepare('SELECT is_warehouse FROM branches WHERE id = ?').get(branchId)?.is_warehouse;
+}
+
+/* Either spelling, from a form or from a script; anything else is "not said". */
+function warehouseFlag(changes) {
+  const raw = changes.is_warehouse ?? changes.isWarehouse;
+  if (raw === undefined) return undefined;
+  return raw === true || raw === 1 || raw === '1' || raw === 'true' ? 1 : 0;
+}
+
+export function createBranch({ name, code = null, phone = null, address = null, ...rest }) {
   const trimmed = String(name || '').trim();
   if (!trimmed) throw new Error('A branch needs a name');
+  const warehouse = warehouseFlag(rest) ?? 0;
 
   try {
     const info = db
-      .prepare('INSERT INTO branches (name, code, phone, address) VALUES (?, ?, ?, ?)')
-      .run(trimmed, code?.trim() || null, phone?.trim() || null, address?.trim() || null);
+      .prepare('INSERT INTO branches (name, code, phone, address, is_warehouse) VALUES (?, ?, ?, ?, ?)')
+      .run(trimmed, code?.trim() || null, phone?.trim() || null, address?.trim() || null, warehouse);
     return branchById(info.lastInsertRowid);
   } catch {
     throw new Error(`There is already a branch called ${trimmed}`);
@@ -54,10 +83,18 @@ export function updateBranch(id, changes) {
   const merged = { ...branch, ...changes };
   const name = String(merged.name || '').trim();
   if (!name) throw new Error('A branch needs a name');
+  const warehouse = warehouseFlag(changes) ?? (branch.is_warehouse ? 1 : 0);
+  /*
+   * The main branch is where anything that names no branch belongs — sales
+   * included. A warehouse that sells nothing cannot be that place.
+   */
+  if (warehouse && branch.is_main) {
+    throw new Error('The main branch is where the shop sells — mark another branch as the warehouse');
+  }
 
   try {
     db.prepare(
-      'UPDATE branches SET name = ?, code = ?, phone = ?, address = ?, area_id = ? WHERE id = ?',
+      'UPDATE branches SET name = ?, code = ?, phone = ?, address = ?, area_id = ?, is_warehouse = ? WHERE id = ?',
     ).run(
       name,
       merged.code?.trim() || null,
@@ -69,6 +106,7 @@ export function updateBranch(id, changes) {
        * somebody remembers is an axis whose report is wrong and looks right.
        */
       merged.area_id ? Number(merged.area_id) : null,
+      warehouse,
       id,
     );
   } catch {

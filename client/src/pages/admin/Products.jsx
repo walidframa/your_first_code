@@ -917,7 +917,12 @@ export default function Products() {
         ) : p.wallet_id ? (
           <Badge tone="brand">Card · {p.wallet_name}</Badge>
         ) : (
-          <StockBadge stock={p.stock} reorderPoint={p.reorder_point} byBranch={p.stock_by_branch} />
+          <StockBadge
+            stock={p.stock}
+            reorderPoint={p.reorder_point}
+            byBranch={p.stock_by_branch}
+            warehouse={p.warehouse_stock}
+          />
         ),
     },
     {

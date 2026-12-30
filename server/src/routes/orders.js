@@ -27,7 +27,7 @@ import {
 } from '../lib/wallets.js';
 import { mainBranchId, moveStock, stockAt, stockElsewhere } from '../lib/stock.js';
 import { logStockMovement } from '../lib/stockLog.js';
-import { branchById } from '../lib/branches.js';
+import { branchById, isWarehouse } from '../lib/branches.js';
 import {
   availableFromParts,
   movePartsStock,
@@ -194,6 +194,16 @@ router.post('/', requireAuth, requirePermission('register'), (req, res) => {
   // The shop this sale happens in: the cashier's own counter, or whichever the
   // owner has switched to. Set by resolveBranch on every request.
   const branchId = req.branchId;
+  /*
+   * A warehouse has no counter. Stock leaves it on a transfer to a shop that
+   * sells, never on a receipt — a sale rung up "at the warehouse" would be a
+   * sale with no drawer behind it and a shelf nobody meant to sell from.
+   */
+  if (isWarehouse(branchId)) {
+    return res.status(400).json({
+      error: `${branchById(branchId)?.name || 'This branch'} is a warehouse — move the stock to a shop and sell it there`,
+    });
+  }
   const {
     items,
     discountPercent = 0,

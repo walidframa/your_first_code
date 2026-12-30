@@ -332,7 +332,17 @@ export function Badge({ tone = 'neutral', icon: Icon, children, className }) {
 /**
  * Stock state as a badge. Status carries an icon and a word, never color alone.
  */
-export function StockBadge({ stock, reorderPoint = 5, byBranch = null }) {
+export function StockBadge({ stock, reorderPoint = 5, byBranch = null, warehouse = null }) {
+  /*
+   * A low shelf with a full warehouse is not a reorder, it is a transfer. The
+   * figure is put right under the badge so the two are read together.
+   */
+  const inWarehouse =
+    warehouse > 0 && stock <= reorderPoint && !(byBranch && byBranch.length > 1) ? (
+      <span className="block text-[11px] text-slate-500" data-in-warehouse="">
+        {warehouse} in the warehouse
+      </span>
+    ) : null;
   /*
    * With "All branches" on, one figure is the wrong answer: twelve in the
    * company is five at one counter and seven at the other, and adding them
@@ -360,8 +370,22 @@ export function StockBadge({ stock, reorderPoint = 5, byBranch = null }) {
       </span>
     );
   }
-  if (stock <= 0) return <Badge tone="critical" icon={XCircle}>Out of stock</Badge>;
-  if (stock <= reorderPoint) return <Badge tone="warning" icon={AlertTriangle}>Low · {stock}</Badge>;
+  if (stock <= 0) {
+    return (
+      <span className="inline-flex flex-col items-start gap-0.5">
+        <Badge tone="critical" icon={XCircle}>Out of stock</Badge>
+        {inWarehouse}
+      </span>
+    );
+  }
+  if (stock <= reorderPoint) {
+    return (
+      <span className="inline-flex flex-col items-start gap-0.5">
+        <Badge tone="warning" icon={AlertTriangle}>Low · {stock}</Badge>
+        {inWarehouse}
+      </span>
+    );
+  }
   return <Badge tone="good" icon={CheckCircle2}>In stock · {stock}</Badge>;
 }
 

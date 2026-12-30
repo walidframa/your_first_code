@@ -285,11 +285,13 @@ export const MANUAL = {
           'Each branch has its own stock and its own drawer. Sales, cash and reports are all counted per branch, so one shop having a good week does not hide another having a bad one.',
           'Stock moves between them as a transfer that both ends see: sent from one, received at the other, and nothing goes missing in the gap.',
           'A branch that stops trading is closed once its shelf is empty and its drawer counted; its sales stay on the books. One opened by mistake and never used can be deleted outright.',
+          'A branch can be marked as a warehouse: a shelf with no counter. It gets no drawer and nothing is rung up there; deliveries are booked in standing at it, and the shops pull stock from it under Move stock — the warehouse is offered first. A shop’s stock list says how many are in the warehouse before suggesting a reorder.',
         ],
         ar: [
           'لكل فرع مخزونه وصندوقه. المبيعات والنقد والتقارير تُحتسب لكل فرع على حدة، فلا يخفي أسبوع جيّد في فرع أسبوعاً سيئاً في آخر.',
           'تنتقل البضاعة بينهما كتحويل يراه الطرفان: يُرسَل من هنا ويُستلَم هناك، ولا يضيع شيء في الطريق.',
           'الفرع الذي يتوقف عن العمل يُغلَق بعد إفراغ رفّه وعدّ صندوقه، وتبقى مبيعاته في الدفاتر. أمّا فرع فُتح بالخطأ ولم يُستعمل قط فيمكن حذفه نهائياً.',
+          'يمكن تعليم فرع على أنه مستودع: رفّ بلا طاولة بيع. لا يُفتح له صندوق ولا يُسجَّل فيه بيع؛ تُقيَّد فواتير الشراء وأنت واقف فيه، وتسحب المحلات البضاعة منه عبر «نقل المخزون» حيث يُعرض المستودع أولاً. وتذكر قائمة مخزون المحل كم قطعة في المستودع قبل أن تقترح إعادة الطلب.',
         ],
       },
     },
