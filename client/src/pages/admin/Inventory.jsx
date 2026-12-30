@@ -455,10 +455,16 @@ export default function Inventory() {
                                   {/* This screen counts the shelf you are standing
                                       at. Saying where the rest of it is turns an
                                       alarming zero into a transfer request. */}
-                                  {p.total_stock > p.stock && (
+                                  {p.warehouse_stock > 0 && (
+                                    <span className="text-slate-500">
+                                      {' · '}
+                                      {p.warehouse_stock} in the warehouse
+                                    </span>
+                                  )}
+                                  {p.total_stock - p.stock - (p.warehouse_stock || 0) > 0 && (
                                     <span className="text-slate-400">
                                       {' · '}
-                                      {p.total_stock - p.stock} at other branches
+                                      {p.total_stock - p.stock - (p.warehouse_stock || 0)} at other branches
                                     </span>
                                   )}
                                 </p>
@@ -475,6 +481,7 @@ export default function Inventory() {
                               stock={p.stock}
                               reorderPoint={p.reorder_point}
                               byBranch={p.stock_by_branch}
+                              warehouse={p.warehouse_stock}
                             />
                           </td>
                           <td className="px-5 py-2.5">

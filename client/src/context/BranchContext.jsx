@@ -158,6 +158,10 @@ export function BranchProvider({ children }) {
       /* How many shops there are, not how many this person may see. */
       total: state?.total ?? branches.length,
       incoming: state?.incoming ?? 0,
+      /* `{ id, name }` of the warehouse branch, or null when there is none. */
+      warehouse: state?.warehouse ?? null,
+      /* Standing at the warehouse: a shelf with no counter. */
+      atWarehouse: Boolean(state?.warehouse && state.warehouse.id === current),
       loaded: state !== null,
       refresh,
       /**

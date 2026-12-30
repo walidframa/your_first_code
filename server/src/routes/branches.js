@@ -10,11 +10,20 @@ import {
   listBranches,
   reopenBranch,
   updateBranch,
+  warehouseBranchId,
 } from '../lib/branches.js';
 import { stockByBranch } from '../lib/stock.js';
 import { incomingCount } from '../lib/stockTransfers.js';
 
 const router = Router();
+
+/** `{ id, name }` of the warehouse, or null when the company has none. */
+function warehouseBranch() {
+  const id = warehouseBranchId();
+  if (!id) return null;
+  const b = branchById(id);
+  return b ? { id: b.id, name: b.name, code: b.code } : null;
+}
 const setup = [requireAuth, requirePermission('branches')];
 
 /**
@@ -45,6 +54,10 @@ router.get('/', requireAuth, (req, res) => {
      */
     total: listBranches({ activeOnly: true }).length,
     incoming: incomingCount(req.branchId),
+    /* Named even for somebody who cannot see the whole list: the Move stock
+       screen offers to pull from it, and a cashier with no branch permission
+       still needs to know where "the warehouse" is. */
+    warehouse: warehouseBranch(),
   });
 });
 
@@ -64,7 +77,8 @@ router.get('/:id', ...setup, (req, res) => {
 router.post('/', ...setup, (req, res) => {
   try {
     const branch = createBranch(req.body || {});
-    ensureBranchTill(branch.id);
+    // A warehouse takes no money, so it gets no drawer to count.
+    if (!branch.is_warehouse) ensureBranchTill(branch.id);
     res.status(201).json({ branch });
   } catch (err) {
     res.status(400).json({ error: err.message });

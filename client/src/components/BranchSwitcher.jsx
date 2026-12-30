@@ -75,7 +75,9 @@ export default function BranchSwitcher({ expanded, look = 'chip', drop = 'down' 
     ? 'Every branch, reading only'
     : incoming > 0
       ? `${incoming} on the way here`
-      : 'Current branch';
+      : branch?.is_warehouse
+        ? 'Warehouse · stock only'
+        : 'Current branch';
 
   if (!canSwitch) {
     return (
@@ -186,6 +188,7 @@ export default function BranchSwitcher({ expanded, look = 'chip', drop = 'down' 
               <span className="min-w-0 flex-1 truncate">
                 {b.name}
                 {b.is_main && <span className="ml-1.5 text-[10px] text-slate-400">main</span>}
+                {b.is_warehouse && <span className="ml-1.5 text-[10px] text-slate-400">warehouse</span>}
                 {!b.active && <span className="ml-1.5 text-[10px] text-red-500">closed</span>}
               </span>
               {b.id === branch.id && !viewingAll && (

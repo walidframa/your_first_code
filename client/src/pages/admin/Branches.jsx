@@ -25,6 +25,7 @@ function BranchForm({ branch, onClose, onSaved }) {
     code: branch?.code || '',
     phone: branch?.phone || '',
     address: branch?.address || '',
+    is_warehouse: Boolean(branch?.is_warehouse),
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -41,7 +42,11 @@ function BranchForm({ branch, onClose, onSaved }) {
         toast(`${form.name} saved`);
       } else {
         await api.post('/branches', form);
-        toast(`${form.name} is open — it has a drawer of its own`);
+        toast(
+          form.is_warehouse
+            ? `${form.name} is open — a shelf only, no drawer`
+            : `${form.name} is open — it has a drawer of its own`,
+        );
       }
       onSaved();
     } catch (err) {
@@ -73,7 +78,34 @@ function BranchForm({ branch, onClose, onSaved }) {
         </div>
         <Input label="Address" name="address" value={form.address} onChange={set('address')} />
 
-        {!branch && (
+        {/* The main branch is where sales that name no branch belong, so it
+            cannot be the warehouse; the box is shown disabled rather than
+            hidden so the rule is visible. */}
+        <label
+          className={cx(
+            'flex items-start gap-3 rounded-xl px-3 py-2.5 ring-1 ring-edge transition',
+            branch?.is_main ? 'opacity-60' : 'cursor-pointer hover:bg-slate-50',
+          )}
+        >
+          <input
+            type="checkbox"
+            name="is_warehouse"
+            checked={form.is_warehouse}
+            disabled={Boolean(branch?.is_main)}
+            onChange={(e) => setForm((f) => ({ ...f, is_warehouse: e.target.checked }))}
+            className="mt-0.5 h-4 w-4 shrink-0 rounded"
+          />
+          <span className="min-w-0">
+            <span className="block text-sm font-medium text-slate-800">This branch is a warehouse</span>
+            <span className="block text-xs text-slate-500">
+              A shelf with no counter: it gets no drawer, nothing is rung up there, and the shops pull
+              stock from it with <strong>Move stock</strong>. Their lists say how many are in the
+              warehouse before suggesting a reorder.
+            </span>
+          </span>
+        </label>
+
+        {!branch && !form.is_warehouse && (
           <p className="rounded-xl bg-slate-50 px-3 py-2.5 text-sm text-slate-600">
             The catalogue, prices, barcodes, customers and suppliers are shared with the rest of the
             company. What this branch gets of its own is the stock on its shelf, its cashbox, and its own
@@ -206,6 +238,7 @@ export default function Branches() {
                       <div className="flex items-center gap-2">
                         <span className="font-medium text-slate-800">{b.name}</span>
                         {b.is_main && <Badge tone="info">main</Badge>}
+                        {b.is_warehouse && <Badge tone="brand">warehouse</Badge>}
                         {b.id === branchId && <Badge tone="good">you are here</Badge>}
                         {!b.active && <Badge tone="neutral">closed</Badge>}
                       </div>

@@ -4976,6 +4976,105 @@ try {
   });
 
   /*
+   * A warehouse: a shelf with no counter.
+   *
+   * The shop's list says what the warehouse holds before it says "reorder",
+   * and Move stock, standing at the shop, offers to pull from the warehouse
+   * first — nobody switches to the warehouse to send themselves a box. At the
+   * warehouse itself there is no register, because nothing is sold there.
+   */
+  await step('a warehouse is opened with no drawer, and the shop pulls stock from it', async () => {
+    await goTo('Branches');
+    await page.waitForSelector('button:has-text("Open a branch")', { timeout: 15000 });
+    await page.click('button:has-text("Open a branch")');
+    await page.waitForSelector('[role=dialog] >> text=This branch is a warehouse', { timeout: 10000 });
+    await page.fill('input[name=name]', 'Depot');
+    await page.fill('input[name=code]', 'DEP');
+    await page.check('input[name=is_warehouse]');
+    await page.click('button:has-text("Open the branch")');
+    await page.waitForSelector('text=a shelf only, no drawer', { timeout: 15000 });
+    await page.waitForSelector('tr:has-text("Depot") >> text=warehouse', { timeout: 10000 });
+
+    // Something that lives only on the warehouse shelf.
+    const made = await page.evaluate(async () => {
+      const auth = {
+        Authorization: `Bearer ${localStorage.getItem('pos_token')}`,
+        'Content-Type': 'application/json',
+      };
+      const { branches } = await (await fetch('/api/branches', { headers: auth })).json();
+      const depot = branches.find((b) => b.name === 'Depot');
+      const res = await fetch('/api/products', {
+        method: 'POST',
+        headers: { ...auth, 'X-Branch-Id': String(depot.id) },
+        body: JSON.stringify({
+          name: 'Depot-only charger',
+          sku: 'DEP-CHG',
+          price: 12,
+          cost: 7,
+          stock: 9,
+          reorder_point: 2,
+        }),
+      });
+      return { ok: res.ok, depotId: depot.id };
+    });
+    if (!made.ok) throw new Error('the depot product was not created');
+
+    // Standing at the shop, its row says where the stock is instead of "reorder".
+    await goTo('Products');
+    const row = page.locator('tr:has-text("Depot-only charger")').first();
+    await row.waitFor({ timeout: 15000 });
+    await row.locator('[data-in-warehouse]').waitFor({ timeout: 10000 });
+    if (!/9 in the warehouse/.test(await row.innerText())) {
+      throw new Error(`the row does not say what the warehouse holds: ${(await row.innerText()).trim()}`);
+    }
+
+    // Move stock offers the warehouse first, and the box comes here.
+    await goTo('Move stock');
+    await page.waitForSelector('button:has-text("Pull from the warehouse")', { timeout: 15000 });
+    await page.click('button:has-text("Pull from the warehouse")');
+    await page.waitForSelector('[role=dialog] >> text=Out of Depot', { timeout: 10000 });
+    await page.fill('input[aria-label="Find a product to send"]', 'Depot-only charger');
+    await page.waitForTimeout(400);
+    const match = page.locator('[role=dialog] li button:has-text("Depot-only charger")').first();
+    await match.waitFor({ timeout: 10000 });
+    if (!/9 there/.test(await match.innerText())) {
+      throw new Error(`the match counts the wrong shelf: ${(await match.innerText()).trim()}`);
+    }
+    await match.click();
+    // All of it, so the warehouse shelf is empty and can be closed below.
+    await page.locator('[role=dialog] [data-qty-for]').first().fill('9');
+    await page.click('button:has-text("Send it")');
+    await page.waitForSelector('text=/TR-\\d+ sent from Depot/', { timeout: 15000 });
+    await page.waitForSelector('text=/On the way to /', { timeout: 15000 });
+    await page.click('button:has-text("Receive")');
+    await page.waitForSelector('[role=dialog] >> text=Depot-only charger', { timeout: 10000 });
+    await page.click('button:has-text("Receive it")');
+    await page.waitForSelector('text=/TR-\\d+ received/', { timeout: 15000 });
+
+    // At the warehouse there is no register, only the way to the work.
+    await page.locator('button[aria-label*="Branch:"]:visible').first().click();
+    await page.waitForTimeout(300);
+    await page.locator('div.absolute button:has-text("Depot")').first().click();
+    await page.waitForTimeout(800);
+    await page.goto(`${BASE_URL}/`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('[data-warehouse-home]', { timeout: 15000 });
+    await page.waitForSelector('text=Depot is the warehouse', { timeout: 10000 });
+    if (await page.locator('a[title="Register"]:visible').count()) {
+      throw new Error('the register is still offered at the warehouse');
+    }
+
+    // Back at the main branch; the depot, empty now, is closed so the steps
+    // below see the shop as they found it.
+    await page.locator('button[aria-label*="Branch:"]:visible').first().click();
+    await page.waitForTimeout(300);
+    await page.locator('div.absolute button').first().click();
+    await page.waitForTimeout(800);
+    await goTo('Branches');
+    await page.locator('tr:has-text("Depot") button:has-text("Close")').first().click();
+    await page.waitForSelector('text=Depot closed', { timeout: 15000 });
+  });
+
+  /*
    * Enter adds a line. It does not send the transfer.
    *
    * A form with one line of text in it is submitted by Enter — that is what

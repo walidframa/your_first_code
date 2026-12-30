@@ -2834,6 +2834,15 @@ db.exec(`
 addColumn('journal_lines', 'cost_centre_id', 'INTEGER REFERENCES cost_centres(id)');
 addColumn('journal_lines', 'area_id', 'INTEGER REFERENCES areas(id)');
 addColumn('branches', 'area_id', 'INTEGER REFERENCES areas(id)');
+/*
+ * A branch that holds stock and sells none of it.
+ *
+ * A warehouse is a shelf without a counter: deliveries are booked in there
+ * and moved to the shops that sell. It gets no drawer when it is opened, the
+ * register refuses to ring anything up standing in it, and the shops' stock
+ * lists say what it holds before suggesting a reorder.
+ */
+addColumn('branches', 'is_warehouse', 'INTEGER NOT NULL DEFAULT 0');
 
 db.exec(`
   CREATE INDEX IF NOT EXISTS idx_journal_lines_centre ON journal_lines(cost_centre_id);

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
+import { warehouseBranchId } from '../lib/branches.js';
 import {
   cancelTransfer,
   listTransfers,
@@ -49,9 +50,20 @@ router.post('/', ...stockroom, (req, res) => {
      the wrong counter. The lines are built server-side from the shelf; see
      lib/stockTransfers.js. */
   const { toBranchId, items, everything, note } = req.body || {};
+  /*
+   * A transfer leaves the branch you are standing at — except out of the
+   * warehouse, which anybody allowed to move stock may draw on from their own
+   * counter. Nobody stands at a warehouse to sell, so "walk over there first"
+   * would just be a branch switch nobody meant to make.
+   */
+  const warehouse = warehouseBranchId();
+  const asked = Number(req.body?.fromBranchId) || null;
+  if (asked && asked !== req.branchId && asked !== warehouse) {
+    return res.status(400).json({ error: 'Stock can only be sent from the branch you are at, or from the warehouse' });
+  }
   try {
     const transfer = sendTransfer({
-      fromBranchId: req.branchId,
+      fromBranchId: asked ?? req.branchId,
       toBranchId,
       items,
       everything: everything === true,
