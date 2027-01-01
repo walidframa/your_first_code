@@ -2844,6 +2844,19 @@ addColumn('branches', 'area_id', 'INTEGER REFERENCES areas(id)');
  */
 addColumn('branches', 'is_warehouse', 'INTEGER NOT NULL DEFAULT 0');
 
+/*
+ * An incentive on sales.
+ *
+ * A salesperson on the payroll can be given a percentage of what they sell.
+ * The register writes who sold it on the sale, and the rate they were on
+ * that day — so changing somebody's rate next month does not rewrite this
+ * month's figure. Who *rang it up* stays on cashier_id: the two are often
+ * different people.
+ */
+addColumn('employees', 'commission_rate', 'REAL NOT NULL DEFAULT 0');
+addColumn('orders', 'salesperson_id', 'INTEGER REFERENCES employees(id)');
+addColumn('orders', 'incentive_rate', 'REAL');
+
 db.exec(`
   CREATE INDEX IF NOT EXISTS idx_journal_lines_centre ON journal_lines(cost_centre_id);
   CREATE INDEX IF NOT EXISTS idx_journal_lines_area ON journal_lines(area_id);

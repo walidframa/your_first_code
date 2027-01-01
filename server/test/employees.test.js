@@ -317,3 +317,94 @@ test('an existing customer can be hired without splitting their history', async 
   assert.equal(twice.status, 400);
   assert.match(twice.json.error, /already belongs to/i);
 });
+
+/*
+ * An incentive on sales.
+ */
+let seller;
+let sellerProduct;
+
+test('a salesperson can be given a percentage of what they sell', async () => {
+  const hired = await hire({ name: 'Nour Seller', monthlySalary: 400, commissionRate: 5 });
+  assert.equal(hired.status, 201, JSON.stringify(hired.json));
+  seller = hired.json.employee;
+  assert.equal(seller.commission_rate, 5);
+
+  // A percentage, so more than all of it is refused.
+  const silly = await req('PUT', `/employees/${seller.id}`, { commissionRate: 120 }, adminToken);
+  assert.equal(silly.status, 400);
+  assert.match(silly.json.error, /between 0 and 100/);
+
+  // The register may ask who is on the payroll, names only — the cashier is not the owner.
+  const names = await req('GET', '/employees/salespeople', null, cashierToken);
+  assert.equal(names.status, 200);
+  assert.ok(names.json.salespeople.some((s) => s.id === seller.id && s.name === 'Nour Seller'));
+  assert.equal(names.json.salespeople[0].monthly_salary, undefined, 'wages stay the owner’s business');
+});
+
+test('the register writes who sold it, and the rate they were on that day', async () => {
+  sellerProduct = (
+    await req(
+      'POST',
+      '/products',
+      { name: 'Incentive speaker', sku: 'INC-SPK', price: 40, cost: 25, stock: 10 },
+      adminToken,
+    )
+  ).json.product;
+
+  const sold = await req(
+    'POST',
+    '/orders',
+    { items: [{ productId: sellerProduct.id, quantity: 2 }], paymentMethod: 'card', salespersonId: seller.id },
+    cashierToken,
+  );
+  assert.equal(sold.status, 201, JSON.stringify(sold.json));
+  assert.equal(sold.json.order.salesperson_name, 'Nour Seller');
+  assert.equal(sold.json.order.incentive_rate, 5);
+
+  // Changing the rate afterwards does not touch the sale already made.
+  await req('PUT', `/employees/${seller.id}`, { commissionRate: 10 }, adminToken);
+  const report = (await req('GET', '/employees/incentives/report', null, adminToken)).json;
+  const nour = report.people.find((p) => p.employee_id === seller.id);
+  assert.ok(nour, 'the seller is on the report');
+  assert.equal(nour.sales, 1);
+  assert.equal(nour.net, 80);
+  assert.equal(nour.due, 4, '5% of $80, the rate on the day — not the 10% set afterwards');
+  assert.equal(nour.current_rate, 10);
+  assert.equal(nour.lines[0].rate, 5);
+});
+
+test('a refunded sale earns nothing', async () => {
+  const sold = await req(
+    'POST',
+    '/orders',
+    { items: [{ productId: sellerProduct.id, quantity: 1 }], paymentMethod: 'card', salespersonId: seller.id },
+    adminToken,
+  );
+  assert.equal(sold.status, 201, JSON.stringify(sold.json));
+  const before = (await req('GET', '/employees/incentives/report', null, adminToken)).json.people.find(
+    (p) => p.employee_id === seller.id,
+  );
+  assert.equal(before.sales, 2);
+  assert.equal(before.due, 8, '$4 at 5% plus $4 at 10%');
+
+  const refunded = await req('POST', `/orders/${sold.json.order.id}/refund`, {}, adminToken);
+  assert.equal(refunded.status, 200, JSON.stringify(refunded.json));
+  const after = (await req('GET', '/employees/incentives/report', null, adminToken)).json.people.find(
+    (p) => p.employee_id === seller.id,
+  );
+  assert.equal(after.sales, 1);
+  assert.equal(after.due, 4);
+});
+
+test('the report is the owner’s, and a stranger cannot be named on a sale', async () => {
+  assert.equal((await req('GET', '/employees/incentives/report', null, cashierToken)).status, 403);
+  const refused = await req(
+    'POST',
+    '/orders',
+    { items: [{ productId: sellerProduct.id, quantity: 1 }], paymentMethod: 'card', salespersonId: 99999 },
+    adminToken,
+  );
+  assert.equal(refused.status, 400);
+  assert.match(refused.json.error, /not on the payroll/);
+});

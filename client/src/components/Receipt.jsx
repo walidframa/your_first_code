@@ -368,6 +368,9 @@ function Sheet({ order, items, tenders, rate, totalLbp, changeText, reprint, t }
           {order.cashier_name && (
             <p className="text-sm text-slate-500">Served by {order.cashier_name}</p>
           )}
+          {order.salesperson_name && order.salesperson_name !== order.cashier_name && (
+            <p className="text-sm text-slate-500">Sold by {order.salesperson_name}</p>
+          )}
         </div>
 
         <dl className="min-w-[13rem] rounded-xl bg-slate-50 px-4 py-3 text-sm ring-1 ring-slate-200">

@@ -1,5 +1,6 @@
 import {
   ArrowLeftRight,
+  BadgePercent,
   BarChart3,
   FileBarChart,
   Hash,
@@ -122,6 +123,8 @@ export const ADMIN_NAV = [
        * beside what everybody else owes.
        */
       { to: '/admin/employees', label: 'Employees', icon: IdCard, adminOnly: true, module: 'employees' },
+      /* What each salesperson is owed on what they sold: the staff module's report. */
+      { to: '/admin/incentives', label: 'Incentives', icon: BadgePercent, adminOnly: true, module: 'employees' },
       { to: '/admin/installments', label: 'Instalments', icon: CalendarClock, permission: 'parties' , module: 'installments' },
       { to: '/admin/suppliers', label: 'Suppliers', icon: Building2, permission: 'parties' },
     ],

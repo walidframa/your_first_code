@@ -10,14 +10,18 @@ import {
   archiveEmployee,
   createEmployee,
   getEmployee,
+  incentiveReport,
   listEmployees,
   payrollSummary,
   periodOf,
   reverseSalary,
   runPayroll,
   salariesFor,
+  salespeople,
   updateEmployee,
 } from '../lib/employees.js';
+import { branchParams } from '../lib/branchScope.js';
+import { dayEndUtc, dayStartUtc } from '../lib/shopTime.js';
 
 const router = Router();
 
@@ -38,6 +42,32 @@ router.get('/', ...owner, (req, res) => {
     // Today's month, so the screen never has to guess and never disagrees with
     // a server in another timezone about which month it is.
     period: periodOf(),
+  });
+});
+
+/**
+ * Who can be named on a sale. For the register, so anybody signed in may ask;
+ * it is a list of names, not of wages.
+ */
+router.get('/salespeople', requireAuth, (req, res) => {
+  res.json({ salespeople: salespeople() });
+});
+
+/**
+ * What each salesperson is owed for a period — the owner's report. `from` and
+ * `to` are shop days; left out, it is everything ever sold under a name.
+ */
+router.get('/incentives/report', ...owner, (req, res) => {
+  const { from, to } = req.query;
+  const [branchId] = branchParams(req);
+  res.json({
+    from: from || null,
+    to: to || null,
+    ...incentiveReport({
+      from: from ? dayStartUtc(from) : null,
+      to: to ? dayEndUtc(to) : null,
+      branchId,
+    }),
   });
 });
 

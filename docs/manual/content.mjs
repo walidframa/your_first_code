@@ -303,10 +303,12 @@ export const MANUAL = {
         en: [
           'Give each person an account and tick what they may do. A cashier who should sell but not see your profit, or change a price, or open the settings, is a few ticks — not a matter of trust and hoping.',
           'Somebody who leaves is switched off here. Their sales stay in the record; their way in does not.',
+          'A salesperson on the payroll can be given a percentage of what they sell, under Employees. The register then asks who sold it — the cashier’s own name is already filled in when they are on the payroll — and Incentives, under Selling, says what each person is owed for the month. A refunded sale earns nothing, and the rate written on each sale is the one that stood that day.',
         ],
         ar: [
           'أعطِ كل شخص حساباً وحدّد ما يُسمح له به. الكاشير الذي يجب أن يبيع دون أن يرى أرباحك أو يغيّر سعراً أو يفتح الإعدادات هو بضع علامات — لا مسألة ثقة ورجاء.',
           'من يترك العمل يُوقَف حسابه من هنا. تبقى مبيعاته في السجل، ويزول دخوله.',
+          'يمكن منح البائع المسجَّل في الرواتب نسبةً مئوية مما يبيعه، من صفحة الموظفين. يسأل الكاشير عندها عمّن باع — واسم الكاشير نفسه مُعبَّأ مسبقاً إن كان على الرواتب — وتقول صفحة «الحوافز» تحت «البيع» ما يستحقه كل شخص عن الشهر. البيع المُسترَدّ لا يكسب شيئاً، والنسبة المكتوبة على كل بيع هي التي كانت سارية يومها.',
         ],
       },
     },

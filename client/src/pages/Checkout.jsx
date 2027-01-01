@@ -2,6 +2,7 @@ import { matchesSearch } from '../lib/search';
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  BadgePercent,
   ChevronDown,
   HandCoins,
   LayoutGrid,
@@ -381,6 +382,14 @@ export default function Checkout() {
    */
   const [buyer, setBuyer] = useState({ name: '', phone: '' });
   const [accounts, setAccounts] = useState([]);
+  /*
+   * Who sold it, for the incentive on the sale. Everybody on the payroll is
+   * offered; `undefined` means "nobody has said", which falls back to the
+   * cashier's own record when they are on the payroll themselves — the common
+   * case in a small shop — and null means "nobody", said on purpose.
+   */
+  const [salespeople, setSalespeople] = useState([]);
+  const [salespersonId, setSalespersonId] = useState(undefined);
 
   /**
    * The customer on the sale, and the paperwork that follows from it.
@@ -447,6 +456,11 @@ export default function Checkout() {
     setCategories(categoriesRes.data.categories.filter((c) => c.on_register));
     setTaxRate(taxRes.data.taxRate);
     setTaxName(taxRes.data.taxName || 'Tax');
+    /* Optional: a shop without the staff module has nobody to name. */
+    api
+      .get('/employees/salespeople')
+      .then((res) => setSalespeople(res.data.salespeople || []))
+      .catch(() => setSalespeople([]));
     // Shown as soon as there is something to sell, rather than waiting on the
     // parts of the screen that are allowed to be missing.
     setLoading(false);
@@ -1099,7 +1113,11 @@ export default function Checkout() {
   }, []);
   // The pack somebody is changing the contents of, or null.
   const [editingPack, setEditingPack] = useState(null);
-  const { can } = useAuth();
+  const { can, user } = useAuth();
+  const soldBy =
+    salespersonId === undefined
+      ? (salespeople.find((s) => s.user_id === user?.id) ?? null)
+      : (salespeople.find((s) => s.id === salespersonId) ?? null);
 
   const subtotal = round2(
     cart.reduce(
@@ -1260,6 +1278,7 @@ export default function Checkout() {
         changeUsd,
         changeLbp,
         customerId: namedOnSplit ?? customer?.id ?? null,
+        salespersonId: soldBy?.id ?? null,
         buyerName: buyer.name || null,
         buyerPhone: buyer.phone || null,
         accounts: accounts.filter((a) => a.username.trim()),
@@ -1317,6 +1336,8 @@ export default function Checkout() {
       setBuyer({ name: '', phone: '' });
       setAccounts([]);
       setTradeIn(null);
+      /* Back to the cashier's own name; the next sale says otherwise if it is. */
+      setSalespersonId(undefined);
       /*
        * Back to retail for the next customer. The wholesaler is a visitor, not
        * a setting: a till left in trade mode sells the rest of the day at cost
@@ -2061,6 +2082,26 @@ export default function Checkout() {
             </button>
           ))}
         </div>
+        {/* Who sold it — only when there is somebody on the payroll to name. */}
+        {salespeople.length > 0 && (
+          <label className="flex items-center gap-2 border-b border-slate-100 px-3 py-1.5 text-xs text-slate-500">
+            <BadgePercent size={14} className="shrink-0 text-slate-400" />
+            <span className="shrink-0">{t('Sold by')}</span>
+            <select
+              data-salesperson=""
+              value={soldBy?.id ?? ''}
+              onChange={(e) => setSalespersonId(Number(e.target.value) || null)}
+              className="h-7 min-w-0 flex-1 rounded-md bg-slate-100 px-2 text-xs font-medium text-slate-800 focus:ring-2 focus:ring-brand-600 focus:outline-none"
+            >
+              <option value="">{t('Nobody')}</option>
+              {salespeople.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         {/*
           * The way onto the shelf, on a phone.

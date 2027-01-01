@@ -429,7 +429,7 @@ export default function OrderTable({
           onClose={() => setSelected(null)}
           size="sm"
           title={selected.order.order_number}
-          subtitle={`${when(selected.order.created_at)}${selected.order.cashier_name ? ` · ${selected.order.cashier_name}` : ''}`}
+          subtitle={`${when(selected.order.created_at)}${selected.order.cashier_name ? ` · ${selected.order.cashier_name}` : ''}${selected.order.salesperson_name ? ` · sold by ${selected.order.salesperson_name}` : ''}`}
         >
           {/*
             * A line at a time, because that is how things actually come back —
