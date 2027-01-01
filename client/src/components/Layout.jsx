@@ -276,13 +276,13 @@ export default function Layout() {
       >
         <div className={cx('mb-3 flex items-center', expanded ? 'gap-2.5 px-1' : 'justify-center')}>
           {shopLogo ? (
-            /* The shop's logo, in the frame the mark would have had. Cropped to
-               fill rather than letterboxed: a logo made for a receipt arrives at
-               any shape, and a thin strip in a square frame looks like a bug. */
+            /* The shop's logo, in the frame the mark would have had. Whole,
+               on a white tile: a logo arrives at any shape, and cropping it to
+               fill the square cut the letters off the owner's own mark. */
             <img
               src={shopLogo}
               alt=""
-              className="h-9 w-9 shrink-0 rounded-xl bg-white object-cover"
+              className="h-9 w-9 shrink-0 rounded-xl bg-white object-contain p-0.5 ring-1 ring-black/5"
             />
           ) : (
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-white shadow-sm">

@@ -269,11 +269,13 @@ export const MANUAL = {
         en: [
           'A written quotation for a customer deciding, and a proper invoice for one who has decided. Both print, both carry your shop name and details, and both can go out on WhatsApp instead of on paper.',
           'A quotation that turns into a sale does not have to be typed twice.',
+          'Every document has a date of its own, and it need not be today: an invoice written up after the fact takes the day it was really made, and one prepared ahead takes the day the goods go out. The profit report, the customer’s statement and the books all go by the date on the paper.',
           'Anything the shop puts on paper — a receipt, a quotation or invoice, a payment or receipt voucher, a statement of account — also saves as a PDF, with the PDF button beside Print. On a computer it goes to your downloads; on the phone it opens in the phone’s own viewer, ready to share or keep. The file is drawn in a plain font, so a name typed in Arabic shows as question marks on it — the screen and the printer have it in full.',
         ],
         ar: [
           'عرض سعر مكتوب للزبون الذي ما زال يفكّر، وفاتورة رسمية لمن قرّر. كلاهما يُطبع، وكلاهما يحمل اسم محلك وبياناته، وكلاهما يمكن أن يُرسل عبر واتساب بدل الورق.',
           'عرض السعر الذي يتحوّل إلى بيع لا يحتاج إلى إدخاله مرتين.',
+          'لكل مستند تاريخه الخاص، ولا يلزم أن يكون اليوم: الفاتورة التي تُكتب بعد وقوع البيع تأخذ يومها الحقيقي، والمُعدَّة مسبقاً تأخذ يوم خروج البضاعة. تقرير الأرباح وكشف حساب الزبون والدفاتر كلها تعتمد التاريخ المكتوب على الورقة.',
           'كل ما يضعه المحل على الورق — إيصال بيع، عرض سعر أو فاتورة، سند دفع أو قبض، كشف حساب — يُحفَظ أيضاً بصيغة PDF بزر PDF إلى جانب زر الطباعة. على الكمبيوتر ينزل إلى مجلد التنزيلات، وعلى الهاتف يُفتح في عارض الهاتف نفسه جاهزاً للمشاركة أو الحفظ. يُرسَم الملف بخط لاتيني بسيط، لذا يظهر الاسم المكتوب بالعربية فيه كعلامات استفهام — أما الشاشة والطابعة فتعرضانه كاملاً.',
         ],
       },
@@ -305,11 +307,13 @@ export const MANUAL = {
         en: [
           'Give each person an account and tick what they may do. A cashier who should sell but not see your profit, or change a price, or open the settings, is a few ticks — not a matter of trust and hoping.',
           'Somebody who leaves is switched off here. Their sales stay in the record; their way in does not.',
+          'Paying somebody starts on “Salary for a month”: the month is run — the wage goes on their account and into the expenses, under wages — and paid out of the till in the one step, with a numbered voucher. An advance before payday, or settling what was owed, is the other choice and touches only the balance.',
           'A salesperson on the payroll can be given a percentage of what they sell, under Employees. The register then asks who sold it — the cashier’s own name is already filled in when they are on the payroll — and Incentives, under Selling, says what each person is owed for the month. A refunded sale earns nothing, and the rate written on each sale is the one that stood that day.',
         ],
         ar: [
           'أعطِ كل شخص حساباً وحدّد ما يُسمح له به. الكاشير الذي يجب أن يبيع دون أن يرى أرباحك أو يغيّر سعراً أو يفتح الإعدادات هو بضع علامات — لا مسألة ثقة ورجاء.',
           'من يترك العمل يُوقَف حسابه من هنا. تبقى مبيعاته في السجل، ويزول دخوله.',
+          'يبدأ دفع المال لموظف من «راتب شهر»: يُحتسب الشهر — يدخل الأجر في حسابه وفي المصاريف تحت بند الأجور — ويُدفع من الصندوق في خطوة واحدة بسند مرقّم. أما السلفة قبل موعد الراتب أو تسوية المستحق فهي الخيار الآخر ولا تمس إلا الرصيد.',
           'يمكن منح البائع المسجَّل في الرواتب نسبةً مئوية مما يبيعه، من صفحة الموظفين. يسأل الكاشير عندها عمّن باع — واسم الكاشير نفسه مُعبَّأ مسبقاً إن كان على الرواتب — وتقول صفحة «الحوافز» تحت «البيع» ما يستحقه كل شخص عن الشهر. البيع المُسترَدّ لا يكسب شيئاً، والنسبة المكتوبة على كل بيع هي التي كانت سارية يومها.',
         ],
       },

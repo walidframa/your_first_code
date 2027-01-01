@@ -12,6 +12,21 @@ import { componentsOf, movePartsStock } from './bundles.js';
 import { scratchPlan } from './validityCards.js';
 import { taxRate } from './settings.js';
 import { addExpense, deleteExpense } from './expenses.js';
+import { shopDay } from './shopTime.js';
+
+/**
+ * When a document's account entries are dated.
+ *
+ * The date written on the paper, at noon, when it is not today's — so an
+ * invoice dated last week sits in last week on the customer's statement, and
+ * one dated ahead waits for its day. Today's paper is dated now, to the
+ * minute, like everything else that happens today.
+ */
+function postedAt(doc) {
+  const day = doc.issue_date;
+  if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day) || day === shopDay()) return null;
+  return `${day} 12:00:00`;
+}
 
 /*
  * The shop's own rate, read when a document is priced rather than at boot —
@@ -1340,9 +1355,10 @@ export function applyEffects(doc, items, userId, note = doc.doc_number, accountI
     exchangeRate: doc.exchange_rate,
     note,
     userId,
-  
     // The branch that raised the paperwork, not whoever opened it later.
-    branchId: doc.branch_id ?? null,});
+    branchId: doc.branch_id ?? null,
+    at: postedAt(doc),
+  });
 
   const paid = paidUsdEquivalent(doc);
   if (paid > 0) {
@@ -1356,9 +1372,10 @@ export function applyEffects(doc, items, userId, note = doc.doc_number, accountI
       exchangeRate: doc.exchange_rate,
       note: `${note} — ${posts < 0 ? 'refunded' : 'paid'} ${doc.payment_method}`,
       userId,
-    
       // The branch that raised the paperwork, not whoever opened it later.
-      branchId: doc.branch_id ?? null,});
+      branchId: doc.branch_id ?? null,
+      at: postedAt(doc),
+    });
 
     /*
      * Paid from the till, so the till has to know. A purchase settled in cash
