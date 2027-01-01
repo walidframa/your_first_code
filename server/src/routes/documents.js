@@ -3,7 +3,8 @@ import { parseImeiList } from '../lib/units.js';
 import { branchParams } from '../lib/branchScope.js';
 import { branchById, isWarehouse } from '../lib/branches.js';
 import { db, transaction } from '../db.js';
-import { requireAuth, requirePermission } from '../middleware/auth.js';
+import { requireAuth, requirePermission, tokenFromQuery } from '../middleware/auth.js';
+import { renderDocumentPdf, sendPdf } from '../lib/paperPdf.js';
 import { getSettings } from '../lib/settings.js';
 import {
   DOC_TYPES,
@@ -102,6 +103,13 @@ router.get('/', requireAuth, requirePermission('documents'), (req, res) => {
     .map((d) => ({ ...d, paid_total: paidUsdEquivalent(d), outstanding: outstandingOf(d) }));
 
   res.json({ documents });
+});
+
+/** The document as a file, to keep or send on. */
+router.get('/:id/document.pdf', tokenFromQuery, requireAuth, requirePermission('documents'), (req, res) => {
+  const found = getDocument(req.params.id);
+  if (!found) return res.status(404).json({ error: 'Document not found' });
+  sendPdf(res, renderDocumentPdf(found, { timeZone: req.query.tz }), `${found.document.doc_number}.pdf`);
 });
 
 router.get('/:id', requireAuth, requirePermission('documents'), (req, res) => {

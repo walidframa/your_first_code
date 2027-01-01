@@ -5,7 +5,8 @@ import { useLive } from '../lib/live';
 import Letterhead from './Letterhead';
 import { A4, usePageSize, usePrintClass } from '../lib/pageSize';
 import { Button, Input, Modal, ModalActions, Skeleton, cx, money, useToast } from './ui';
-import { apiBase, isNative } from '../lib/server';
+import { isNative } from '../lib/server';
+import { pdfError, savePdf as saveAsPdf } from '../lib/pdf';
 import { onDate, when } from '../lib/when';
 
 const DOC_LABEL = {
@@ -61,35 +62,14 @@ export default function AccountStatement({ partyType, partyId, path, name, onClo
    * the customer who asked for their account by email.
    */
   async function savePdf() {
-    const params = new URLSearchParams();
-    if (range.from) params.set('from', range.from);
-    if (range.to) params.set('to', range.to);
-    try {
-      params.set('tz', Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
-    } catch {
-      /* an old browser: the shop's zone will do */
-    }
-    if (isNative()) {
-      params.set('token', localStorage.getItem('pos_token') || '');
-      window.open(`${apiBase()}${base}/statement.pdf?${params}`, '_blank');
-      return;
-    }
     setSaving(true);
     try {
-      const res = await api.get(`${base}/statement.pdf`, {
-        params: Object.fromEntries(params),
-        responseType: 'blob',
+      await saveAsPdf(`${base}/statement.pdf`, `statement-${statement?.party.name || name || 'account'}.pdf`, {
+        from: range.from,
+        to: range.to,
       });
-      const url = URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `statement-${(statement?.party.name || name || 'account').replace(/[^\w.-]+/g, '-')}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 0);
     } catch (err) {
-      toast(err.response?.data?.error || 'Could not make the PDF', 'error');
+      toast(await pdfError(err), 'error');
     } finally {
       setSaving(false);
     }

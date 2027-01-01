@@ -158,6 +158,7 @@ const AR = {
   'New sale': 'فاتورة جديدة',
   'Add customer': 'إضافة زبون',
   'Sold by': 'البائع',
+  'Save as PDF': 'حفظ PDF',
   Nobody: 'لا أحد',
   'Change customer': 'تغيير الزبون',
   'Choose a customer': 'اختر زبوناً',

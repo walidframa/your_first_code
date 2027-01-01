@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Printer, Trash2 } from 'lucide-react';
+import { FileDown, Printer, Trash2 } from 'lucide-react';
 import api from '../api';
 import { lbp } from '../context/SettingsContext';
 import { useConfirm } from './ConfirmProvider';
 import { Button, Loading, Modal, ModalActions, money, useToast } from './ui';
 import { useCompany } from './Letterhead';
+import { pdfError, savePdf } from '../lib/pdf';
 import { ROLL, usePageSize, usePrintClass } from '../lib/pageSize';
 
 const REASONS = {
@@ -150,6 +151,7 @@ export default function VoucherSlip({ voucher: given, voucherId, onClose, onChan
   const confirm = useConfirm();
   const [voucher, setVoucher] = useState(given ?? null);
   const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -198,6 +200,16 @@ export default function VoucherSlip({ voucher: given, voucherId, onClose, onChan
   }
 
   const voidable = onChanged && voucher.status !== 'cancelled';
+  async function saveIt() {
+    setSaving(true);
+    try {
+      await savePdf(`/vouchers/${voucher.id}/voucher.pdf`, `${voucher.voucher_number}.pdf`);
+    } catch (err) {
+      toast(await pdfError(err), 'error');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   return (
     <Modal
@@ -214,6 +226,9 @@ export default function VoucherSlip({ voucher: given, voucherId, onClose, onChan
           )}
           <Button variant="secondary" className="flex-1" onClick={onClose}>
             Close
+          </Button>
+          <Button variant="secondary" onClick={saveIt} loading={saving} aria-label="Save voucher as PDF" title="Save as PDF">
+            <FileDown size={16} /> PDF
           </Button>
           <Button className="flex-1" onClick={() => window.print()}>
             <Printer size={16} /> Print

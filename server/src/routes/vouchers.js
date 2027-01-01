@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { requireAuth, requirePermission } from '../middleware/auth.js';
+import { requireAuth, requirePermission, tokenFromQuery } from '../middleware/auth.js';
+import { renderVoucherPdf, sendPdf } from '../lib/paperPdf.js';
 import { accountRegistry } from '../lib/registry.js';
 import {
   ACCOUNT_TYPES,
@@ -41,6 +42,13 @@ router.get('/:id', ...desk, (req, res) => {
   const voucher = voucherById(req.params.id);
   if (!voucher) return res.status(404).json({ error: 'Voucher not found' });
   res.json({ voucher });
+});
+
+/** The slip as a file, to keep on a phone or send on. */
+router.get('/:id/voucher.pdf', tokenFromQuery, ...desk, (req, res) => {
+  const voucher = voucherById(req.params.id);
+  if (!voucher) return res.status(404).json({ error: 'Voucher not found' });
+  sendPdf(res, renderVoucherPdf(voucher, { timeZone: req.query.tz }), `${voucher.voucher_number}.pdf`);
 });
 
 router.post('/', ...desk, (req, res) => {

@@ -7,6 +7,7 @@ import {
   Ban,
   Check,
   ClipboardList,
+  FileDown,
   FileText,
   History,
   LayoutGrid,
@@ -65,6 +66,7 @@ function LineNumbers({ item }) {
 import PartyQuickCreate from '../../components/PartyQuickCreate';
 import PartyCombobox from '../../components/PartyCombobox';
 import { A4, usePageSize, usePrintClass } from '../../lib/pageSize';
+import { pdfError, savePdf } from '../../lib/pdf';
 import {
   Badge,
   Button,
@@ -1852,6 +1854,17 @@ function ExtraCharges({ charges, onChange, buying, separateTotal }) {
 
 function DocumentDetail({ id, onClose, onChanged, onDeleted, onConverted }) {
   const toast = useToast();
+  const [savingPdf, setSavingPdf] = useState(false);
+  async function saveAsPdf(doc) {
+    setSavingPdf(true);
+    try {
+      await savePdf(`/documents/${doc.id}/document.pdf`, `${doc.doc_number}.pdf`);
+    } catch (err) {
+      toast(await pdfError(err), 'error');
+    } finally {
+      setSavingPdf(false);
+    }
+  }
   const navigate = useNavigate();
   const { rate, toLbp } = useSettings();
   // A business paper goes on a sheet, whatever the till roll last printed.
@@ -2303,6 +2316,9 @@ function DocumentDetail({ id, onClose, onChanged, onDeleted, onConverted }) {
       <div className="no-print mt-5 flex flex-wrap gap-2">
         <Button variant="secondary" onClick={() => window.print()}>
           <Printer size={15} /> Print
+        </Button>
+        <Button variant="secondary" onClick={() => saveAsPdf(doc)} loading={savingPdf} aria-label="Save document as PDF">
+          <FileDown size={15} /> PDF
         </Button>
 
         {/*

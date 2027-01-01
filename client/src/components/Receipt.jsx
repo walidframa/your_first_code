@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { CheckCircle2, Printer } from 'lucide-react';
-import { Button, Modal, ModalActions, cx, money } from './ui';
+import { CheckCircle2, FileDown, Printer } from 'lucide-react';
+import { Button, Modal, ModalActions, cx, money, useToast } from './ui';
+import { pdfError, savePdf } from '../lib/pdf';
 import { useT } from '../context/LanguageContext';
 import Letterhead, { ReceiptFooter } from './Letterhead';
 import WhatsAppButton from './WhatsAppButton';
@@ -52,8 +53,20 @@ const readPaper = () => (globalThis.localStorage?.getItem(PAPER_KEY) === 'a4' ? 
  */
 export default function Receipt({ receipt, onClose, reprint = false }) {
   const t = useT();
+  const toast = useToast();
   const { order, items, tenders = [] } = receipt;
   const [paper, setPaper] = useState(readPaper);
+  const [saving, setSaving] = useState(false);
+  async function saveIt() {
+    setSaving(true);
+    try {
+      await savePdf(`/orders/${order.id}/receipt.pdf`, `${order.order_number}.pdf`);
+    } catch (err) {
+      toast(await pdfError(err), 'error');
+    } finally {
+      setSaving(false);
+    }
+  }
 
   function choosePaper(next) {
     setPaper(next);
@@ -147,6 +160,16 @@ export default function Receipt({ receipt, onClose, reprint = false }) {
       <ModalActions className="no-print">
         <Button variant="secondary" size="lg" onClick={() => window.print()} aria-label="Print receipt">
           <Printer size={16} />
+        </Button>
+        <Button
+          variant="secondary"
+          size="lg"
+          onClick={saveIt}
+          loading={saving}
+          aria-label="Save receipt as PDF"
+          title={t('Save as PDF')}
+        >
+          <FileDown size={16} />
         </Button>
         {/*
           * Sending it beats printing it for most of what a receipt is for: a
