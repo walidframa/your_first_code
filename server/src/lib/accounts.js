@@ -83,13 +83,18 @@ export function addEntry({
    * cash-flow feed can answer "what moved here today".
    */
   branchId = null,
+  /*
+   * When it happened, if not now. A document dated last week posts to the
+   * account on last week's date, so the statement reads like the paper.
+   */
+  at = null,
 }) {
   const info = db
     .prepare(
       `INSERT INTO account_entries
          (party_type, party_id, kind, amount_usd, paid_usd, paid_lbp, native_usd, native_lbp,
-          exchange_rate, order_id, note, user_id, branch_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          exchange_rate, order_id, note, user_id, branch_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
     )
     .run(
       partyType,
@@ -114,6 +119,7 @@ export function addEntry({
        * be in the wrong place but never in no place.
        */
       branchId ?? mainBranchId(),
+      at,
     );
   return info.lastInsertRowid;
 }

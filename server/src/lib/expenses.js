@@ -221,6 +221,10 @@ export function addExpense({
   accountId = null,
 }) {
   const { usd, lbp } = validate({ category, paidWith, amountUsd, amountLbp });
+  // Any day, past or ahead — the rent due on the 28th is entered on the 1st.
+  if (spentOn && !/^\d{4}-\d{2}-\d{2}$/.test(String(spentOn))) {
+    throw new Error('The date must be written as YYYY-MM-DD');
+  }
   const { exchange_rate: rate } = getSettings();
 
   return transaction(() => {

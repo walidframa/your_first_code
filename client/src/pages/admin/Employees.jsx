@@ -15,6 +15,7 @@ import {
   Input,
   Modal,
   ModalActions,
+  Select,
   Skeleton,
   cx,
   money,
@@ -124,7 +125,7 @@ function EmployeeForm({ employee, onClose, onSaved }) {
           max="100"
           value={form.commissionRate}
           onChange={set('commissionRate')}
-          hint="Of each sale rung up under their name"
+          hint="Of each sale rung up under their name — anybody with a rate is offered on the register's Sold by list"
         />
         <Input label="Started" type="date" value={form.startedOn} onChange={set('startedOn')} />
         {!editing && (
@@ -157,21 +158,69 @@ function EmployeeForm({ employee, onClose, onSaved }) {
 }
 
 /**
- * Handing somebody money, and the one question worth asking about it.
+ * Handing somebody money.
  *
- * Not "is this a wage or an advance?" — the app cannot know and does not need
- * to. Money leaves the till and lands on their account; whether that clears
- * what was owed or puts them in debt until the end of the month is answered by
- * the balance afterwards.
+ * Two things a shopkeeper means by "pay them": this month's salary, or
+ * something else — an advance before payday, settling what was owed. The
+ * first runs the month (the wage goes on their account and into the expenses)
+ * and pays it in the one motion; the second only moves the balance. The
+ * dialog starts on this month's salary when it has not been run, because
+ * that is the common case, and on the other when it has.
+ *
+ * The months offered go back no further than the hire, and no more than a
+ * few: a shop that only started keeping payroll here should not be told that
+ * a year of wages is outstanding.
  */
 function PayModal({ employee, onClose, onSaved }) {
   const toast = useToast();
+  const [runPeriods, setRunPeriods] = useState(null);
+  const hiredIn = String(employee.created_at || '').slice(0, 7);
+  const months = recentPeriods(4).filter((m) => !hiredIn || m.period >= hiredIn);
+  const open = months.filter((m) => runPeriods && !runPeriods.includes(m.period));
+  const canSalary = employee.monthly_salary > 0 && runPeriods !== null && open.length > 0;
+  const [mode, setMode] = useState('salary');
+  const [period, setPeriod] = useState('');
   const [amount, setAmount] = useState(
     employee.owedToThem > 0 ? String(employee.owedToThem) : '',
   );
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+
+  // Which months are already run, so they are not offered twice.
+  useEffect(() => {
+    api
+      .get(`/employees/${employee.id}`)
+      .then((res) => setRunPeriods((res.data.salaries || []).map((s) => s.period)))
+      .catch(() => setRunPeriods([]));
+  }, [employee.id]);
+
+  // Once the months are known: this month's salary if it is still to run, or
+  // else a plain payment of whatever is owed.
+  useEffect(() => {
+    if (runPeriods === null) return;
+    const thisMonth = months[0];
+    const stillOpen = thisMonth && !runPeriods.includes(thisMonth.period);
+    if (employee.monthly_salary > 0 && stillOpen) {
+      setMode('salary');
+      setPeriod(thisMonth.period);
+      setAmount(String(round2(employee.monthly_salary + Math.max(0, employee.owedToThem))));
+    } else {
+      setMode('advance');
+      setPeriod(months.find((m) => !runPeriods.includes(m.period))?.period || '');
+      setAmount(employee.owedToThem > 0 ? String(employee.owedToThem) : '');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runPeriods]);
+
+  function choose(next) {
+    setMode(next);
+    if (next === 'salary') {
+      setAmount(String(round2(employee.monthly_salary + Math.max(0, employee.owedToThem))));
+    } else {
+      setAmount(employee.owedToThem > 0 ? String(employee.owedToThem) : '');
+    }
+  }
 
   async function submit(e) {
     e.preventDefault();
@@ -181,8 +230,13 @@ function PayModal({ employee, onClose, onSaved }) {
       const res = await api.post(`/employees/${employee.id}/payments`, {
         amountUsd: Number(amount) || 0,
         note: note.trim() || null,
+        period: mode === 'salary' ? period : null,
       });
-      toast(`${res.data.voucher.voucher_number} — ${money(Number(amount))} to ${employee.name}`);
+      toast(
+        `${res.data.voucher.voucher_number} — ${money(Number(amount))} to ${employee.name}${
+          res.data.salary ? ` · ${periodLabel(res.data.salary.period)} counted as wages` : ''
+        }`,
+      );
       onSaved();
     } catch (err) {
       setError(err.response?.data?.error || 'Could not pay that out');
@@ -194,14 +248,53 @@ function PayModal({ employee, onClose, onSaved }) {
   return (
     <Modal open onClose={saving ? undefined : onClose} title={`Pay ${employee.name}`}>
       <form onSubmit={submit} className="space-y-4">
-        <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
-          {employee.owedToThem > 0.005
-            ? `${money(employee.owedToThem)} is owed to them.`
-            : employee.owedToShop > 0.005
-              ? `They already owe ${money(employee.owedToShop)} — paying more adds to it.`
-              : 'Their account is settled. Anything paid now is an advance.'}
-        </p>
-
+        {canSalary && (
+          <div className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1 text-sm" role="radiogroup" aria-label="What this is">
+            {[
+              ['salary', 'Salary for a month'],
+              ['advance', 'Advance or settlement'],
+            ].map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="radio"
+                aria-checked={mode === id}
+                onClick={() => choose(id)}
+                className={cx(
+                  'rounded-md px-3 py-1.5 font-medium transition',
+                  mode === id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800',
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {mode === 'salary' && canSalary ? (
+          <>
+            <Select label="Month" value={period} onChange={(e) => setPeriod(e.target.value)}>
+              {open.map((m) => (
+                <option key={m.period} value={m.period}>
+                  {m.label}
+                </option>
+              ))}
+            </Select>
+            <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
+              {money(employee.monthly_salary)} goes on their account as {periodLabel(period)}’s wage and into the
+              expenses.
+              {employee.owedToThem > 0.005 && ` ${money(employee.owedToThem)} was already owed to them.`}
+              {employee.owedToShop > 0.005 && ` They owe ${money(employee.owedToShop)}, which comes off it.`}
+            </p>
+          </>
+        ) : (
+          <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
+            {employee.owedToThem > 0.005
+              ? `${money(employee.owedToThem)} is owed to them.`
+              : employee.owedToShop > 0.005
+                ? `They already owe ${money(employee.owedToShop)} — paying more adds to it.`
+                : 'Their account is settled. Anything paid now is an advance.'}
+          </p>
+        )}
         <Input
           label="Amount"
           type="number"
@@ -214,9 +307,7 @@ function PayModal({ employee, onClose, onSaved }) {
           hint="Out of the till, with a numbered voucher"
         />
         <Input label="What for" value={note} onChange={(e) => setNote(e.target.value)} />
-
         {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-
         <ModalActions>
           <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>
             Cancel
@@ -229,6 +320,26 @@ function PayModal({ employee, onClose, onSaved }) {
     </Modal>
   );
 }
+
+/** This month and the few before it, newest first, as `YYYY-MM` with a label. */
+function recentPeriods(count) {
+  const out = [];
+  const now = new Date();
+  for (let i = 0; i < count; i += 1) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const period = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    out.push({ period, label: periodLabel(period) });
+  }
+  return out;
+}
+
+function periodLabel(period) {
+  const [y, m] = String(period || '').split('-').map(Number);
+  if (!y || !m) return '';
+  return new Date(y, m - 1, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+}
+
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 /** One person: what they are owed, the months already run, and what they bought. */
 function EmployeeModal({ id, onClose, onChanged }) {

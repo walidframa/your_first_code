@@ -177,6 +177,19 @@ router.post('/:id/payments', ...owner, (req, res) => {
   if (!till) return res.status(400).json({ error: 'There is no till to pay it out of' });
 
   try {
+    /*
+     * "Salary for August": the month is run first — the wage goes on their
+     * account and into the expenses — and then paid, in the one motion a
+     * shopkeeper means by "pay them". Without a period it is an advance or a
+     * settlement, and touches nothing but the balance.
+     */
+    let salary = null;
+    if (req.body?.period) {
+      const amount = Number(req.body.amountUsd) || 0;
+      const wage = employee.monthly_salary > 0 ? employee.monthly_salary : amount;
+      accrueSalary(req.params.id, { period: req.body.period, amountUsd: wage }, req.user.id);
+      salary = { period: req.body.period, amountUsd: wage };
+    }
     const voucher = recordVoucher({
       fromType: 'cash',
       fromId: till,
@@ -189,7 +202,7 @@ router.post('/:id/payments', ...owner, (req, res) => {
       userId: req.user.id,
     });
 
-    res.status(201).json({ voucher, employee: getEmployee(employee.id) });
+    res.status(201).json({ voucher, employee: getEmployee(employee.id), salary });
   } catch (err) {
     res.status(400).json({ error: err.message });
   }

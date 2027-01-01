@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { isoDay } from '../../lib/when';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -286,6 +287,8 @@ function DocumentForm({ existing, startAs = null, page = false, onClose, onSaved
     return String(doc.paid_lbp > 0 ? doc.paid_lbp : doc.paid_usd);
   });
   const [notes, setNotes] = useState(draft?.notes ?? doc?.notes ?? '');
+  /* The date on the paper: today, or whichever day the owner says. */
+  const [issueDate, setIssueDate] = useState(draft?.issueDate ?? doc?.issue_date ?? isoDay());
   /*
    * What the invoice costs or charges beyond its lines — shipping, customs, a
    * commission. Each row says whether it is on this invoice (in the total, to
@@ -473,6 +476,7 @@ function DocumentForm({ existing, startAs = null, page = false, onClose, onSaved
       discountMode,
       discountAmount,
       notes,
+      issueDate,
       trade,
       charges,
       lines: lines.map((l) => ({
@@ -783,6 +787,7 @@ function DocumentForm({ existing, startAs = null, page = false, onClose, onSaved
       payments,
       paymentMethod: payments.length ? payMethod : null,
       notes: notes || null,
+      issueDate: issueDate || null,
       items: lines.map((l) => ({
         productId: l.product?.id ?? null,
         name: l.product ? undefined : l.name,
@@ -1396,6 +1401,13 @@ function DocumentForm({ existing, startAs = null, page = false, onClose, onSaved
                   />
                 )}
               </div>
+              <Input
+                label="Date"
+                type="date"
+                value={issueDate}
+                onChange={(e) => setIssueDate(e.target.value)}
+                hint="Behind or ahead, as the paper should read"
+              />
               <Input label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
             </div>
 

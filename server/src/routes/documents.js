@@ -6,6 +6,7 @@ import { db, transaction } from '../db.js';
 import { requireAuth, requirePermission, tokenFromQuery } from '../middleware/auth.js';
 import { renderDocumentPdf, sendPdf } from '../lib/paperPdf.js';
 import { getSettings } from '../lib/settings.js';
+import { shopDay } from '../lib/shopTime.js';
 import {
   DOC_TYPES,
   PARTY_TABLE,
@@ -40,6 +41,8 @@ import { notify } from '../lib/telegram.js';
 import { deletedText, documentText } from '../lib/notifyText.js';
 
 const router = Router();
+
+const isDay = (value) => /^\d{4}-\d{2}-\d{2}$/.test(String(value));
 
 router.get('/types', requireAuth, (req, res) => {
   res.json({
@@ -186,6 +189,7 @@ router.post('/', requireAuth, requirePermission('documents'), (req, res) => {
     discountAmount = null,
     notes,
     validUntil,
+    issueDate,
     payments = [],
     paymentMethod = null,
     charges: chargesInput,
@@ -193,6 +197,14 @@ router.post('/', requireAuth, requirePermission('documents'), (req, res) => {
 
   const type = DOC_TYPES[docType];
   if (!type) return res.status(400).json({ error: 'Unknown document type' });
+  /*
+   * The date on the paper: today unless somebody says otherwise. Behind, for
+   * an invoice written up after the fact; ahead, for one dated the day the
+   * goods go out. The reports and the statement go by it.
+   */
+  if (issueDate !== undefined && issueDate !== null && issueDate !== '' && !isDay(issueDate)) {
+    return res.status(400).json({ error: 'The date must be written as YYYY-MM-DD' });
+  }
   /* A warehouse sells nothing: its stock leaves on a transfer to a shop. */
   if (type.party === 'customer' && type.stock < 0 && isWarehouse(req.branchId)) {
     return res.status(400).json({
@@ -230,8 +242,8 @@ router.post('/', requireAuth, requirePermission('documents'), (req, res) => {
           `INSERT INTO documents
              (doc_type, doc_number, party_type, party_id, status, valid_until, subtotal,
               discount_percent, discount, tax, total, exchange_rate, on_account, notes, user_id,
-              paid_usd, paid_lbp, payment_method, branch_id, charges, discount_mode)
-           VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              paid_usd, paid_lbp, payment_method, branch_id, charges, discount_mode, issue_date)
+           VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           docType,
@@ -266,6 +278,7 @@ router.post('/', requireAuth, requirePermission('documents'), (req, res) => {
           req.branchId,
           totals.charges,
           totals.discountMode,
+          issueDate || shopDay(),
         );
 
       const insertItem = db.prepare(
@@ -313,10 +326,14 @@ router.put('/:id', requireAuth, requirePermission('documents'), (req, res) => {
     discountAmount,
     notes,
     validUntil,
+    issueDate,
     payments,
     paymentMethod,
     charges: chargesInput,
   } = req.body || {};
+  if (issueDate !== undefined && issueDate !== null && issueDate !== '' && !isDay(issueDate)) {
+    return res.status(400).json({ error: 'The date must be written as YYYY-MM-DD' });
+  }
 
   const type = DOC_TYPES[doc.doc_type];
   if (partyTypeInput !== undefined && partyTypeInput !== null && !PARTY_TABLE[partyTypeInput]) {
@@ -411,7 +428,8 @@ router.put('/:id', requireAuth, requirePermission('documents'), (req, res) => {
       db.prepare(
         `UPDATE documents SET party_type = ?, party_id = ?, valid_until = ?, subtotal = ?, discount_percent = ?,
            discount = ?, tax = ?, total = ?, on_account = ?, notes = ?,
-           paid_usd = ?, paid_lbp = ?, payment_method = ?, charges = ?, discount_mode = ? WHERE id = ?`,
+           paid_usd = ?, paid_lbp = ?, payment_method = ?, charges = ?, discount_mode = ?, issue_date = ?
+         WHERE id = ?`,
       ).run(
         nextPartyType,
         nextPartyId,
@@ -428,6 +446,7 @@ router.put('/:id', requireAuth, requirePermission('documents'), (req, res) => {
         paid.method,
         totals.charges,
         totals.discountMode,
+        issueDate ? issueDate : doc.issue_date,
         doc.id,
       );
       /* The old version's charges were reversed above with everything else, so

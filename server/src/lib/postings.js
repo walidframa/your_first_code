@@ -436,7 +436,8 @@ export function postDocument({ doc, tillAccountId = null, userId = null }) {
     return write({
       lines,
       memo: `${String(doc.doc_type).replace(/_/g, ' ')} ${doc.doc_number}`,
-      entryDate: String(doc.confirmed_at || doc.created_at || '').slice(0, 10) || null,
+      // The date on the paper, so a backdated invoice lands in its own month.
+      entryDate: String(doc.issue_date || doc.confirmed_at || doc.created_at || '').slice(0, 10) || null,
       branchId: doc.branch_id,
       userId,
     });

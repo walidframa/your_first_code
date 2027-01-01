@@ -3671,6 +3671,23 @@ try {
    * steps are about: it has to reach the sales list, and its money has to reach
    * the voucher book.
    */
+  await step('a document can be dated behind or ahead, and reads that date', async () => {
+    await goToDocuments();
+    const dialog = await openNewDocument();
+    await dialog.getByRole('button', { name: /Quotation/ }).click();
+    await pickParty(dialog, 'Rami Haddad');
+    await dialog.getByLabel('Search products to add').fill('Croissant');
+    await dialog.getByLabel('Search products to add').press('Enter');
+    const then = new Date();
+    then.setDate(then.getDate() - 10);
+    const day = then.toISOString().slice(0, 10);
+    await dialog.getByLabel('Date', { exact: true }).fill(day);
+    await page.click('button:has-text("Create draft")');
+    await page.waitForSelector('text=/QT-\\d{4}/', { timeout: 15000 });
+    // The paper reads the day it was given, not the day it was typed.
+    await page.waitForSelector(`text=${day}`, { timeout: 10000 });
+    await page.keyboard.press('Escape');
+  });
   await step('a sales invoice paid in cash is confirmed', async () => {
     await goToDocuments();
     const dialog = await openNewDocument();

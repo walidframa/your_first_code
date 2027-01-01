@@ -148,14 +148,16 @@ test('named periods are the shop’s calendar, not the server’s', () => {
   // A month that has only just turned over somewhere and not yet elsewhere.
   const turn = new Date('2026-08-31T22:30:00Z');
   assert.deepEqual(presetRange('month', turn, 'UTC'), { from: '2026-08-01', to: '2026-08-31' });
+  // This month and this year run to their last day, so a cost dated ahead
+  // is in view the moment it is entered.
   assert.deepEqual(presetRange('month', turn, 'Asia/Beirut'), {
     from: '2026-09-01',
-    to: '2026-09-01',
+    to: '2026-09-30',
   });
 
   assert.deepEqual(presetRange('year', turn, 'Asia/Beirut'), {
     from: '2026-01-01',
-    to: '2026-09-01',
+    to: '2026-12-31',
   });
 });
 
@@ -172,7 +174,7 @@ test('the week and the month before this one are whole ones', () => {
   assert.deepEqual(presetRange('week', now, 'UTC'), { from: '2026-08-31', to: '2026-09-03' });
   assert.deepEqual(presetRange('lastweek', now, 'UTC'), { from: '2026-08-24', to: '2026-08-30' });
 
-  assert.deepEqual(presetRange('month', now, 'UTC'), { from: '2026-09-01', to: '2026-09-03' });
+  assert.deepEqual(presetRange('month', now, 'UTC'), { from: '2026-09-01', to: '2026-09-30' });
   assert.deepEqual(presetRange('lastmonth', now, 'UTC'), { from: '2026-08-01', to: '2026-08-31' });
 
   // A January date has to look back into the year before.

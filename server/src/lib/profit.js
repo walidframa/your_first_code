@@ -14,6 +14,13 @@
 import { db } from '../db.js';
 import { round2 } from './currency.js';
 import { expenseSummary, expensesDuring } from './expenses.js';
+
+/*
+ * A document is counted on the date written on it, not the moment somebody
+ * pressed Confirm. An invoice dated the 28th and confirmed on the 2nd belongs
+ * to the month it says; one written ahead waits for its day. Noon, so the
+ * day lands inside the shop's day whatever zone the shop keeps.
+ */
 import { sessionById } from './cash.js';
 import { dayEndUtc, dayStartUtc, rangeShift, shopDay, shopZone } from './shopTime.js';
 
@@ -88,13 +95,22 @@ export function presetRange(preset, today = new Date(), zone = shopZone()) {
     start.setUTCDate(start.getUTCDate() - 6);
     return { from: fmt(start), to: fmt(end) };
   }
-  if (preset === 'month') return { from: fmt(civil(year, month, 1)), to: iso };
+  /*
+   * This month and this year run to their end, not to today. An expense can
+   * be dated ahead — the rent due on the 28th, entered on the 1st — and a
+   * range that stopped at today would hide it the moment it was saved.
+   */
+  if (preset === 'month') {
+    const last = civil(year, month + 1, 1);
+    last.setUTCDate(last.getUTCDate() - 1);
+    return { from: fmt(civil(year, month, 1)), to: fmt(last) };
+  }
   if (preset === 'lastmonth') {
     const end = civil(year, month, 1);
     end.setUTCDate(end.getUTCDate() - 1);
     return { from: fmt(civil(end.getUTCFullYear(), end.getUTCMonth() + 1, 1)), to: fmt(end) };
   }
-  if (preset === 'year') return { from: fmt(civil(year, 1, 1)), to: iso };
+  if (preset === 'year') return { from: fmt(civil(year, 1, 1)), to: fmt(civil(year, 12, 31)) };
   return { from: null, to: null };
 }
 
@@ -217,7 +233,7 @@ function invoiceSales(bounds, branchId = null) {
               COALESCE(SUM(d.tax), 0) AS tax
        FROM documents d
        WHERE d.doc_type = 'sales_invoice' AND d.status = 'confirmed'
-         AND COALESCE(d.confirmed_at, d.created_at) BETWEEN ? AND ?
+         AND COALESCE(d.issue_date || ' 12:00:00', d.confirmed_at, d.created_at) BETWEEN ? AND ?
          AND (? IS NULL OR d.branch_id = ?)`,
     )
     .get(bounds.from, bounds.to, branchId, branchId);
@@ -229,11 +245,11 @@ function invoiceSales(bounds, branchId = null) {
               COALESCE((SELECT SUM(di.quantity * COALESCE(di.cost, 0))
                           FROM document_items di JOIN documents r ON r.id = di.document_id
                          WHERE r.doc_type = 'sales_return' AND r.status = 'confirmed'
-                           AND COALESCE(r.confirmed_at, r.created_at) BETWEEN ? AND ?
+                           AND COALESCE(r.issue_date || ' 12:00:00', r.confirmed_at, r.created_at) BETWEEN ? AND ?
                            AND (? IS NULL OR r.branch_id = ?)), 0) AS cost
        FROM documents d
        WHERE d.doc_type = 'sales_return' AND d.status = 'confirmed'
-         AND COALESCE(d.confirmed_at, d.created_at) BETWEEN ? AND ?
+         AND COALESCE(d.issue_date || ' 12:00:00', d.confirmed_at, d.created_at) BETWEEN ? AND ?
          AND (? IS NULL OR d.branch_id = ?)`,
     )
     .get(bounds.from, bounds.to, branchId, branchId, bounds.from, bounds.to, branchId, branchId);
@@ -248,7 +264,7 @@ function invoiceSales(bounds, branchId = null) {
        JOIN documents d ON d.id = di.document_id
        LEFT JOIN products p ON p.id = di.product_id
        WHERE d.doc_type = 'sales_invoice' AND d.status = 'confirmed'
-         AND COALESCE(d.confirmed_at, d.created_at) BETWEEN ? AND ?
+         AND COALESCE(d.issue_date || ' 12:00:00', d.confirmed_at, d.created_at) BETWEEN ? AND ?
          AND (? IS NULL OR d.branch_id = ?)`,
     )
     .get(bounds.from, bounds.to, branchId, branchId);
@@ -408,7 +424,7 @@ function byProduct(bounds, limit = 10, branchId = null) {
          FROM document_items di
          JOIN documents d ON d.id = di.document_id
          WHERE d.doc_type = 'sales_invoice' AND d.status = 'confirmed'
-           AND COALESCE(d.confirmed_at, d.created_at) BETWEEN ? AND ?
+           AND COALESCE(d.issue_date || ' 12:00:00', d.confirmed_at, d.created_at) BETWEEN ? AND ?
            AND (? IS NULL OR d.branch_id = ?)
 
          UNION ALL
@@ -421,7 +437,7 @@ function byProduct(bounds, limit = 10, branchId = null) {
          FROM document_items di
          JOIN documents d ON d.id = di.document_id
          WHERE d.doc_type = 'sales_return' AND d.status = 'confirmed'
-           AND COALESCE(d.confirmed_at, d.created_at) BETWEEN ? AND ?
+           AND COALESCE(d.issue_date || ' 12:00:00', d.confirmed_at, d.created_at) BETWEEN ? AND ?
            AND (? IS NULL OR d.branch_id = ?)
        ) s
        JOIN products p ON p.id = s.product_id
@@ -478,7 +494,7 @@ function byCategory(bounds, branchId = null) {
          FROM document_items di
          JOIN documents d ON d.id = di.document_id
          WHERE d.doc_type = 'sales_invoice' AND d.status = 'confirmed'
-           AND COALESCE(d.confirmed_at, d.created_at) BETWEEN ? AND ?
+           AND COALESCE(d.issue_date || ' 12:00:00', d.confirmed_at, d.created_at) BETWEEN ? AND ?
            AND (? IS NULL OR d.branch_id = ?)
 
          UNION ALL
@@ -490,7 +506,7 @@ function byCategory(bounds, branchId = null) {
          FROM document_items di
          JOIN documents d ON d.id = di.document_id
          WHERE d.doc_type = 'sales_return' AND d.status = 'confirmed'
-           AND COALESCE(d.confirmed_at, d.created_at) BETWEEN ? AND ?
+           AND COALESCE(d.issue_date || ' 12:00:00', d.confirmed_at, d.created_at) BETWEEN ? AND ?
            AND (? IS NULL OR d.branch_id = ?)
        ) s
        JOIN products p ON p.id = s.product_id
@@ -565,39 +581,39 @@ function byDay(bounds, branchId = null, limit = 400) {
 
          UNION ALL
 
-         SELECT date(COALESCE(d.confirmed_at, d.created_at), ?), d.total, 0, 1
+         SELECT date(COALESCE(d.issue_date || ' 12:00:00', d.confirmed_at, d.created_at), ?), d.total, 0, 1
          FROM documents d
          WHERE d.doc_type = 'sales_invoice' AND d.status = 'confirmed'
-           AND COALESCE(d.confirmed_at, d.created_at) BETWEEN ? AND ?
+           AND COALESCE(d.issue_date || ' 12:00:00', d.confirmed_at, d.created_at) BETWEEN ? AND ?
            AND (? IS NULL OR d.branch_id = ?)
 
          UNION ALL
 
-         SELECT date(COALESCE(d.confirmed_at, d.created_at), ?), 0,
+         SELECT date(COALESCE(d.issue_date || ' 12:00:00', d.confirmed_at, d.created_at), ?), 0,
                 di.quantity * COALESCE(di.cost, 0), 0
          FROM document_items di
          JOIN documents d ON d.id = di.document_id
          WHERE d.doc_type = 'sales_invoice' AND d.status = 'confirmed'
-           AND COALESCE(d.confirmed_at, d.created_at) BETWEEN ? AND ?
+           AND COALESCE(d.issue_date || ' 12:00:00', d.confirmed_at, d.created_at) BETWEEN ? AND ?
            AND (? IS NULL OR d.branch_id = ?)
 
          UNION ALL
 
          /* Sales returns: what came back, off the day it came back. */
-         SELECT date(COALESCE(d.confirmed_at, d.created_at), ?), -d.total, 0, 0
+         SELECT date(COALESCE(d.issue_date || ' 12:00:00', d.confirmed_at, d.created_at), ?), -d.total, 0, 0
          FROM documents d
          WHERE d.doc_type = 'sales_return' AND d.status = 'confirmed'
-           AND COALESCE(d.confirmed_at, d.created_at) BETWEEN ? AND ?
+           AND COALESCE(d.issue_date || ' 12:00:00', d.confirmed_at, d.created_at) BETWEEN ? AND ?
            AND (? IS NULL OR d.branch_id = ?)
 
          UNION ALL
 
-         SELECT date(COALESCE(d.confirmed_at, d.created_at), ?), 0,
+         SELECT date(COALESCE(d.issue_date || ' 12:00:00', d.confirmed_at, d.created_at), ?), 0,
                 -di.quantity * COALESCE(di.cost, 0), 0
          FROM document_items di
          JOIN documents d ON d.id = di.document_id
          WHERE d.doc_type = 'sales_return' AND d.status = 'confirmed'
-           AND COALESCE(d.confirmed_at, d.created_at) BETWEEN ? AND ?
+           AND COALESCE(d.issue_date || ' 12:00:00', d.confirmed_at, d.created_at) BETWEEN ? AND ?
            AND (? IS NULL OR d.branch_id = ?)
 
          UNION ALL

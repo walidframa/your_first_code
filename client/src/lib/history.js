@@ -39,11 +39,19 @@ export function rangeFor(preset) {
     start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
     return { from: iso(start), to: iso(today) };
   }
+  /*
+   * To the end of the month and the year, not to today. An expense can be
+   * dated ahead — the rent due on the 28th, entered on the 1st — and a range
+   * that stopped at today would hide it the moment it was saved.
+   */
   if (preset === 'month') {
-    return { from: iso(new Date(today.getFullYear(), today.getMonth(), 1)), to: iso(today) };
+    return {
+      from: iso(new Date(today.getFullYear(), today.getMonth(), 1)),
+      to: iso(new Date(today.getFullYear(), today.getMonth() + 1, 0)),
+    };
   }
   if (preset === 'year') {
-    return { from: iso(new Date(today.getFullYear(), 0, 1)), to: iso(today) };
+    return { from: iso(new Date(today.getFullYear(), 0, 1)), to: iso(new Date(today.getFullYear(), 11, 31)) };
   }
   return { from: null, to: null };
 }

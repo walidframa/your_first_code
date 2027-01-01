@@ -121,7 +121,10 @@ function validate({ name, monthlySalary, commissionRate = 0 }) {
 }
 
 /**
- * Who can be named on a sale: everybody still on the payroll.
+ * Who can be named on a sale: the sales staff — everybody still on the
+ * payroll who has been given a cut of what they sell. The technician and the
+ * cleaner are on the payroll too, and a list of everybody makes the right
+ * name harder to find.
  *
  * Names only, for the register. `user_id` lets the till pick the cashier's
  * own record by default when they are also the one selling.
@@ -130,7 +133,7 @@ export function salespeople() {
   return db
     .prepare(
       `SELECT id, name, user_id, branch_id, commission_rate
-         FROM employees WHERE active = 1 ORDER BY name`,
+         FROM employees WHERE active = 1 AND commission_rate > 0 ORDER BY name`,
     )
     .all();
 }
