@@ -1108,9 +1108,19 @@ export default function Checkout() {
    * appears until something else happens to re-render this page.
    */
   const [headerSlot, setHeaderSlot] = useState(null);
+  const [counterSlot, setCounterSlot] = useState(null);
   useEffect(() => {
     setHeaderSlot(document.getElementById('pos-header-slot'));
+    setCounterSlot(document.getElementById('pos-header-counter'));
   }, []);
+  /*
+   * Whether the customer and the counter's buttons go up into the bar or stay
+   * in the cart. The bar's slot only exists from the `desk` width (48rem, see
+   * index.css); below that the bar is full and the cart keeps the row. Decided
+   * here rather than by hiding one of two copies, because two pickers would be
+   * two sets of state and two "Add customer" buttons for a test to find.
+   */
+  const counterInBar = useNarrow('(min-width: 48rem)') && Boolean(counterSlot) && inFront;
   // The pack somebody is changing the contents of, or null.
   const [editingPack, setEditingPack] = useState(null);
   const { can, user } = useAuth();
@@ -1411,6 +1421,40 @@ export default function Checkout() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [cart.length, receipt, inFront]);
+
+  /*
+   * The four things that start at the counter rather than on the shelf: a
+   * phone bought in, a phone taken for repair, a SIM found by its number, and
+   * credit that does not exist until it is sent. Each has a function key; the
+   * buttons are for the hand that is not on the keyboard. Drawn in the top bar
+   * on a wide screen and in the cart on a phone — see `counterInBar`.
+   */
+  const counterButtons = [
+    /*
+     * One button, two jobs, decided by the cart.
+     *
+     * With something in it the customer is standing there swapping a
+     * phone, so what they hand over comes off this sale. With an empty
+     * cart it is an ordinary purchase — somebody selling the shop a
+     * phone and walking out with the money.
+     */
+    [
+      HandCoins,
+      cart.length > 0 ? 'Part-exchange' : 'Buy in',
+      cart.length > 0
+        ? 'Take their old phone off this sale'
+        : 'Buy a used handset from a customer',
+      () => setBuyingHandset(true),
+    ],
+    [Wrench, 'Repair', 'Take a phone in for repair (F6)', () => setTakingRepair(true), 'repairs'],
+    [Smartphone, 'Sell a SIM', 'Sell a SIM card (F7)', () => setSellingSim(true), 'sims'],
+    [Send, 'Send credit', 'Send calling credit (F8)', () => setSendingCredit(true), 'credit'],
+  ]
+    // Nothing the shop did not buy: the till would refuse it anyway,
+    // and a button that always fails is worse than no button.
+    // Nothing the shop did not buy: the till would refuse it anyway,
+    // and a button that always fails is worse than no button.
+    .filter(([, , , , module]) => !module || hasModule(module));
 
   return (
     /*
@@ -2033,55 +2077,35 @@ export default function Checkout() {
         </div>
 
         {/*
-          * The customer, and the four things that start at the counter rather
-          * than on the shelf: a phone bought in, a phone taken for repair, a SIM
-          * found by its number, and credit that does not exist until it is sent.
+          * The customer and the counter's buttons, here only on a phone.
+          *
+          * On a wide screen the same row is drawn in the top bar (see the
+          * portal below), so the cart is lines and money and nothing else. A
+          * phone's bar has no room, so the row stays here.
           *
           * One row of icons rather than two rows of labelled buttons. They are
           * pressed a handful of times a day between them and each has a function
           * key on it; the cart underneath is read on every single sale, and it
           * was the cart that was losing the argument for space.
           */}
-        <div className="flex items-center gap-1.5 border-b border-slate-100 px-3 py-2">
-          <div className="min-w-0 flex-1">
-            <CustomerPicker customer={customer} onChange={chooseCustomer} />
+        {!counterInBar && (
+          <div className="flex items-center gap-1.5 border-b border-slate-100 px-3 py-2">
+            <div className="min-w-0 flex-1">
+              <CustomerPicker customer={customer} onChange={chooseCustomer} />
+            </div>
+            {counterButtons.map(([Icon, name, tip, onClick]) => (
+              <button
+                key={name}
+                onClick={onClick}
+                title={tip}
+                aria-label={name}
+                className="flex shrink-0 items-center justify-center rounded-lg bg-slate-100 p-2 text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
+              >
+                <Icon size={16} />
+              </button>
+            ))}
           </div>
-          {[
-            /*
-             * One button, two jobs, decided by the cart.
-             *
-             * With something in it the customer is standing there swapping a
-             * phone, so what they hand over comes off this sale. With an empty
-             * cart it is an ordinary purchase — somebody selling the shop a
-             * phone and walking out with the money.
-             */
-            [
-              HandCoins,
-              cart.length > 0 ? 'Part-exchange' : 'Buy in',
-              cart.length > 0
-                ? 'Take their old phone off this sale'
-                : 'Buy a used handset from a customer',
-              () => setBuyingHandset(true),
-            ],
-            [Wrench, 'Repair', 'Take a phone in for repair (F6)', () => setTakingRepair(true), 'repairs'],
-            [Smartphone, 'Sell a SIM', 'Sell a SIM card (F7)', () => setSellingSim(true), 'sims'],
-            [Send, 'Send credit', 'Send calling credit (F8)', () => setSendingCredit(true), 'credit'],
-          ]
-            // Nothing the shop did not buy: the till would refuse it anyway,
-            // and a button that always fails is worse than no button.
-            .filter(([, , , , module]) => !module || hasModule(module))
-            .map(([Icon, name, tip, onClick]) => (
-            <button
-              key={name}
-              onClick={onClick}
-              title={tip}
-              aria-label={name}
-              className="flex shrink-0 items-center justify-center rounded-lg bg-slate-100 p-2 text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
-            >
-              <Icon size={16} />
-            </button>
-          ))}
-        </div>
+        )}
         {/* Who sold it — only when there is somebody on the payroll to name. */}
         {salespeople.length > 0 && (
           <label className="flex items-center gap-2 border-b border-slate-100 px-3 py-1.5 text-xs text-slate-500">
@@ -2713,6 +2737,36 @@ export default function Checkout() {
           another tab (TabPanes), it would otherwise go on hanging its drawer in
           the bar above every other screen. */}
       {headerSlot && inFront && createPortal(<CashBox refreshOn={salesMade} showProfit compact />, headerSlot)}
+
+      {/*
+        * The customer and the counter's buttons, in the bar on a wide screen.
+        *
+        * Same reasoning as the drawer: the state is this page's, only the
+        * pixels go up. Sized like the bar's own buttons, with a hairline
+        * between the customer and the four actions so the row reads as two
+        * things rather than five.
+        */}
+      {counterInBar &&
+        createPortal(
+          <>
+            <div className="min-w-0">
+              <CustomerPicker customer={customer} onChange={chooseCustomer} compact />
+            </div>
+            <span aria-hidden="true" className="mx-1 h-6 w-px shrink-0 bg-slate-200" />
+            {counterButtons.map(([Icon, name, tip, onClick]) => (
+              <button
+                key={name}
+                onClick={onClick}
+                title={tip}
+                aria-label={name}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-900"
+              >
+                <Icon size={18} />
+              </button>
+            ))}
+          </>,
+          counterSlot,
+        )}
 
       {editingPack && (
         <PackEditor

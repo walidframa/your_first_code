@@ -513,6 +513,16 @@ try {
   });
   await shot('register');
 
+  await step('on a wide screen the customer and the counter buttons sit in the top bar', async () => {
+    // Up in the bar, where the owner asked for them…
+    await page.waitForSelector('#pos-header-counter >> button:has-text("Add customer")', { timeout: 10000 });
+    await page.waitForSelector('#pos-header-counter >> button[aria-label="Buy in"]', { timeout: 10000 });
+    // …and not also in the cart, which is what the move was for.
+    if (await page.locator('aside button:has-text("Add customer")').count()) {
+      throw new Error('the customer row is still in the cart on a wide screen');
+    }
+  });
+
   await step('the cashbox must be opened before cash can be taken', async () => {
     await page.waitForSelector('text=Cashbox closed', { timeout: 15000 });
     await page.waitForSelector('text=/Cash sales are refused/');
@@ -6272,6 +6282,11 @@ try {
     await page.click('div.grid > button:has-text("Espresso")');
     await page.click('button:has-text("Done ·")');
     await page.waitForSelector('aside >> text=Espresso', { timeout: 10000 });
+    // On a phone the bar is full, so the customer row stays in the cart.
+    await page.waitForSelector('aside >> button:has-text("Add customer")', { timeout: 10000 });
+    if (await page.locator('#pos-header-counter button').count()) {
+      throw new Error('the counter row went up into the bar on a phone');
+    }
   });
   await shot('register-phone');
 

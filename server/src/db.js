@@ -3117,6 +3117,14 @@ db.exec(`
 `);
 /* The billed charges, summed, so the total can be read without a join. */
 addColumn('documents', 'charges', 'REAL NOT NULL DEFAULT 0');
+/*
+ * When the reports count a document, if not when it was confirmed.
+ *
+ * Set only for a paper dated away from the day it was written — noon of the
+ * date on it — and null otherwise, so today's invoice keeps its real minute
+ * and still falls inside the sitting it was rung up in. See `effectiveAt`.
+ */
+addColumn('documents', 'effective_at', 'TEXT');
 
 /*
  * Whether the discount was given as a percentage or as a figure. Both are

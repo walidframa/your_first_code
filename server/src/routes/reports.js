@@ -68,7 +68,7 @@ router.get('/items-sold', requireAuth, (req, res) => {
   const invoices = db
     .prepare(
       `SELECT di.id, 'invoice' AS source, NULL AS order_id, d.id AS document_id,
-              d.doc_number AS number, COALESCE(d.issue_date || ' 12:00:00', d.confirmed_at, d.created_at) AS at, d.status,
+              d.doc_number AS number, COALESCE(d.effective_at, d.confirmed_at, d.created_at) AS at, d.status,
               di.product_id, di.name, di.sku, di.quantity, 0 AS returned_qty,
               di.price, di.line_total, di.cost, 0 AS is_gift,
               NULL AS imei, NULL AS imei2, p.unit_kind, di.imeis,
@@ -79,7 +79,7 @@ router.get('/items-sold', requireAuth, (req, res) => {
          LEFT JOIN users usr ON usr.id = d.user_id
          LEFT JOIN customers c ON c.id = d.party_id AND d.party_type = 'customer'
         WHERE d.doc_type = 'sales_invoice' AND d.status = 'confirmed'
-          AND (? IS NULL OR d.branch_id = ?)${clause("COALESCE(d.issue_date || ' 12:00:00', d.confirmed_at, d.created_at)")}
+          AND (? IS NULL OR d.branch_id = ?)${clause("COALESCE(d.effective_at, d.confirmed_at, d.created_at)")}
         ORDER BY at DESC, di.id DESC
         LIMIT 2000`,
     )

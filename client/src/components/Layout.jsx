@@ -607,6 +607,24 @@ export default function Layout() {
           )}
 
           {/*
+           * Where the register puts the customer and the counter's buttons.
+           *
+           * On a wide screen this bar had a stretch of nothing across the
+           * middle while the cart underneath gave a whole row to "Add customer"
+           * and the four things that start at the counter. The owner asked for
+           * that row to come up here, so the cart is lines and money and
+           * nothing else. A slot, like the drawer's: the register portals into
+           * it — see Checkout — and keeps the row in the cart on a phone, where
+           * this bar is already full.
+           */}
+          {onRegister && (
+            <div
+              id="pos-header-counter"
+              className="hidden min-w-0 flex-1 items-center gap-1.5 desk:flex"
+            />
+          )}
+
+          {/*
            * Who is signed in, and the way out — kept together at the end of the
            * bar so neither can be pushed off it.
            *
