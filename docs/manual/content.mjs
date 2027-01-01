@@ -269,10 +269,12 @@ export const MANUAL = {
         en: [
           'A written quotation for a customer deciding, and a proper invoice for one who has decided. Both print, both carry your shop name and details, and both can go out on WhatsApp instead of on paper.',
           'A quotation that turns into a sale does not have to be typed twice.',
+          'Anything the shop puts on paper — a receipt, a quotation or invoice, a payment or receipt voucher, a statement of account — also saves as a PDF, with the PDF button beside Print. On a computer it goes to your downloads; on the phone it opens in the phone’s own viewer, ready to share or keep. The file is drawn in a plain font, so a name typed in Arabic shows as question marks on it — the screen and the printer have it in full.',
         ],
         ar: [
           'عرض سعر مكتوب للزبون الذي ما زال يفكّر، وفاتورة رسمية لمن قرّر. كلاهما يُطبع، وكلاهما يحمل اسم محلك وبياناته، وكلاهما يمكن أن يُرسل عبر واتساب بدل الورق.',
           'عرض السعر الذي يتحوّل إلى بيع لا يحتاج إلى إدخاله مرتين.',
+          'كل ما يضعه المحل على الورق — إيصال بيع، عرض سعر أو فاتورة، سند دفع أو قبض، كشف حساب — يُحفَظ أيضاً بصيغة PDF بزر PDF إلى جانب زر الطباعة. على الكمبيوتر ينزل إلى مجلد التنزيلات، وعلى الهاتف يُفتح في عارض الهاتف نفسه جاهزاً للمشاركة أو الحفظ. يُرسَم الملف بخط لاتيني بسيط، لذا يظهر الاسم المكتوب بالعربية فيه كعلامات استفهام — أما الشاشة والطابعة فتعرضانه كاملاً.',
         ],
       },
     },

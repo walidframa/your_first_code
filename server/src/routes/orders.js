@@ -2,7 +2,8 @@ import { Router } from 'express';
 import { branchParams } from '../lib/branchScope.js';
 import crypto from 'crypto';
 import { db, transaction } from '../db.js';
-import { requireAuth, requirePermission } from '../middleware/auth.js';
+import { requireAuth, requirePermission, tokenFromQuery } from '../middleware/auth.js';
+import { renderReceiptPdf, sendPdf } from '../lib/paperPdf.js';
 import { can } from '../lib/permissions.js';
 import { productForCode } from '../lib/barcodes.js';
 import { getSettings, taxRate } from '../lib/settings.js';
@@ -1403,24 +1404,43 @@ router.get('/', requireAuth, (req, res) => {
   });
 });
 
-router.get('/:id', requireAuth, (req, res) => {
-  const order = db.prepare(`
+/** One sale with the names on it, or null. */
+function orderWithNames(id) {
+  return db.prepare(`
     SELECT o.*, u.name AS cashier_name, c.name AS customer_name, sp.name AS salesperson_name
     FROM orders o JOIN users u ON u.id = o.cashier_id
     LEFT JOIN customers c ON c.id = o.customer_id
     LEFT JOIN employees sp ON sp.id = o.salesperson_id WHERE o.id = ?
-  `).get(req.params.id);
-  if (!order) return res.status(404).json({ error: 'Order not found' });
-  /*
-   * Your own, anybody's if you run the shop — or anybody's *at your own
-   * counter* if you are the one allowed to refund it. Same reason as the list
-   * above, and pinned to the branch the way that list is: reading another
-   * shop's sale is not something a refund needs.
-   */
+  `).get(id);
+}
+
+/*
+ * Who may read a sale: your own, anybody's if you run the shop — or anybody's
+ * *at your own counter* if you are the one allowed to refund it. Same reason
+ * as the list above, and pinned to the branch the way that list is: reading
+ * another shop's sale is not something a refund needs.
+ */
+function mayReadOrder(req, order) {
   const mayRefundHere = can(req.user, 'refunds') && order.branch_id === req.branchId;
-  if (req.user.role !== 'admin' && !mayRefundHere && order.cashier_id !== req.user.id) {
-    return res.status(403).json({ error: 'Insufficient permissions' });
-  }
+  return req.user.role === 'admin' || mayRefundHere || order.cashier_id === req.user.id;
+}
+
+/** The receipt as a file, to keep on a phone or send on. */
+router.get('/:id/receipt.pdf', tokenFromQuery, requireAuth, (req, res) => {
+  const order = orderWithNames(req.params.id);
+  if (!order) return res.status(404).json({ error: 'Order not found' });
+  if (!mayReadOrder(req, order)) return res.status(403).json({ error: 'Insufficient permissions' });
+  const pdf = renderReceiptPdf(
+    { order, items: itemsOfOrder(order.id), tenders: tendersFor(order.id) },
+    { timeZone: req.query.tz },
+  );
+  sendPdf(res, pdf, `${order.order_number}.pdf`);
+});
+
+router.get('/:id', requireAuth, (req, res) => {
+  const order = orderWithNames(req.params.id);
+  if (!order) return res.status(404).json({ error: 'Order not found' });
+  if (!mayReadOrder(req, order)) return res.status(403).json({ error: 'Insufficient permissions' });
   const items = itemsOfOrder(req.params.id);
   // See the note where a sale is created: a reprint carries the balance too.
   const withBalance = order.customer_id

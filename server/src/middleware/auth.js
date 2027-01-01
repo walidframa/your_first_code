@@ -36,6 +36,21 @@ function resolveSecret() {
 
 const JWT_SECRET = resolveSecret();
 
+/**
+ * A token on the link, for a file the browser opens in a tab of its own.
+ *
+ * A PDF opened with `window.open` cannot carry a header, so the app puts the
+ * token on the query string instead; this moves it to where `requireAuth`
+ * looks. Only for routes that hand back a file — a token in a URL ends up in
+ * history and logs, and nothing else should invite that.
+ */
+export function tokenFromQuery(req, _res, next) {
+  if (!req.headers.authorization && req.query.token) {
+    req.headers.authorization = `Bearer ${req.query.token}`;
+  }
+  next();
+}
+
 export function requireAuth(req, res, next) {
   const header = req.headers.authorization;
   if (!header || !header.startsWith('Bearer ')) {

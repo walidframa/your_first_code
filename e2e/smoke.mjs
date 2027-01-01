@@ -7,7 +7,7 @@
  * Set E2E_SCREENSHOT_DIR to capture screenshots of each stage.
  */
 import { chromium, selectors } from 'playwright';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 
 const BASE_URL = process.env.E2E_BASE_URL || 'http://localhost:5173';
 const SHOT_DIR = process.env.E2E_SCREENSHOT_DIR || '';
@@ -752,6 +752,17 @@ try {
     await page.waitForSelector('text=Paid in LBP');
   });
   await shot('receipt');
+  await step('the receipt saves as a PDF file, named after the sale', async () => {
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 15000 }),
+      page.click('button[aria-label="Save receipt as PDF"]'),
+    ]);
+    const name = download.suggestedFilename();
+    if (!/^ORD-.*\.pdf$/.test(name)) throw new Error(`the receipt file is called ${name}`);
+    const saved = await download.path();
+    const head = readFileSync(saved).subarray(0, 4).toString();
+    if (head !== '%PDF') throw new Error(`the file does not start like a PDF: ${head}`);
+  });
 
   await step('the receipt can be sent to the customer on WhatsApp', async () => {
     const wa = page.locator('[role=dialog] a[href^="https://wa.me/"]');
@@ -4759,6 +4770,16 @@ try {
     paymentSlip = (await slip.innerText()).match(/PV-\d{4}/)[0];
     await page.waitForSelector('text=Received by');
     await page.waitForSelector('text=For the shop');
+    // And it keeps as a file, named after the slip.
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 15000 }),
+      slip.locator('button[aria-label="Save voucher as PDF"]').click(),
+    ]);
+    const name = download.suggestedFilename();
+    if (name !== `${paymentSlip}.pdf`) throw new Error(`the voucher file is called ${name}`);
+    if (readFileSync(await download.path()).subarray(0, 4).toString() !== '%PDF') {
+      throw new Error('the voucher file does not start like a PDF');
+    }
     await closeDialog();
   });
   await shot('vouchers');
