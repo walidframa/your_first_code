@@ -55,6 +55,7 @@ const KEYWORDS = {
   '/admin/trade-ins': 'trade in buy back used phone second hand',
   '/admin/customers': 'client debtor customer account balance owing debts',
   '/admin/employees': 'staff wages salary payroll employee',
+  '/admin/incentives': 'incentive commission salesperson bonus percentage sold by',
   '/admin/installments': 'instalment installment plan monthly payments',
   '/admin/suppliers': 'vendor supplier distributor wholesaler',
   '/admin/documents/purchase-invoices': 'buy purchase bill supplier invoice paper',

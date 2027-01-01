@@ -109,11 +109,129 @@ export function salariesFor(employeeId) {
     .all(employeeId);
 }
 
-function validate({ name, monthlySalary }) {
+function validate({ name, monthlySalary, commissionRate = 0 }) {
   if (!String(name || '').trim()) throw new Error('An employee needs a name');
   const salary = round2(Number(monthlySalary) || 0);
   if (salary < 0) throw new Error('A salary cannot be less than nothing');
-  return { name: String(name).trim(), salary };
+  const rate = Number(commissionRate) || 0;
+  if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
+    throw new Error('A sales incentive is a percentage between 0 and 100');
+  }
+  return { name: String(name).trim(), salary, rate: Math.round(rate * 100) / 100 };
+}
+
+/**
+ * Who can be named on a sale: everybody still on the payroll.
+ *
+ * Names only, for the register. `user_id` lets the till pick the cashier's
+ * own record by default when they are also the one selling.
+ */
+export function salespeople() {
+  return db
+    .prepare(
+      `SELECT id, name, user_id, branch_id, commission_rate
+         FROM employees WHERE active = 1 ORDER BY name`,
+    )
+    .all();
+}
+
+/**
+ * What each salesperson is owed for a period.
+ *
+ * Every sale carries the rate that stood when it was rung up, so changing
+ * somebody's rate today does not rewrite last month. A refunded sale earns
+ * nothing; a sale with a line returned earns on what was kept, in the same
+ * proportion the profit report uses. Somebody on a rate who sold nothing is
+ * still listed, at nothing — the report is the whole sales team, not only
+ * the ones who had a good month.
+ */
+export function incentiveReport({ from = null, to = null, branchId = null } = {}) {
+  const rows = db
+    .prepare(
+      `SELECT o.id, o.order_number, o.created_at, o.total, o.branch_id, o.salesperson_id,
+              /* Before tax: the VAT on a sale is the state's, not the shop's to share. */
+              o.total - COALESCE(o.tax, 0) AS base,
+              COALESCE(o.incentive_rate, e.commission_rate, 0) AS rate,
+              COALESCE(k.kept, 1.0) AS kept,
+              e.name AS salesperson_name, e.active AS salesperson_active,
+              b.name AS branch_name
+         FROM orders o
+         JOIN employees e ON e.id = o.salesperson_id
+         LEFT JOIN branches b ON b.id = o.branch_id
+         LEFT JOIN (
+           SELECT order_id,
+                  CASE
+                    WHEN COALESCE(SUM(line_total), 0) = 0 THEN 1.0
+                    ELSE SUM(
+                           CASE WHEN quantity > 0
+                                THEN line_total * (quantity - returned_qty) / quantity
+                                ELSE line_total END
+                         ) / SUM(line_total)
+                  END AS kept
+           FROM order_items GROUP BY order_id
+         ) k ON k.order_id = o.id
+        WHERE o.salesperson_id IS NOT NULL AND o.status = 'completed'
+          AND (? IS NULL OR o.created_at >= ?)
+          AND (? IS NULL OR o.created_at <= ?)
+          AND (? IS NULL OR o.branch_id = ?)
+        ORDER BY e.name, o.created_at`,
+    )
+    .all(from, from, to, to, branchId, branchId);
+
+  const byPerson = new Map();
+  const personFor = (id, name, active, currentRate) => {
+    let person = byPerson.get(id);
+    if (!person) {
+      person = {
+        employee_id: id,
+        name,
+        active: !!active,
+        current_rate: currentRate,
+        sales: 0,
+        gross: 0,
+        net: 0,
+        due: 0,
+        lines: [],
+      };
+      byPerson.set(id, person);
+    }
+    return person;
+  };
+  // The team first, in name order, so somebody with no sales still appears.
+  for (const e of db
+    .prepare('SELECT id, name, active, commission_rate FROM employees WHERE active = 1 AND commission_rate > 0 ORDER BY name')
+    .all()) {
+    personFor(e.id, e.name, e.active, e.commission_rate);
+  }
+  for (const r of rows) {
+    const net = round2(r.base * r.kept);
+    const due = round2((net * r.rate) / 100);
+    const person = personFor(r.salesperson_id, r.salesperson_name, r.salesperson_active, null);
+    person.sales += 1;
+    person.gross = round2(person.gross + r.total);
+    person.net = round2(person.net + net);
+    person.due = round2(person.due + due);
+    person.lines.push({
+      order_id: r.id,
+      order_number: r.order_number,
+      at: r.created_at,
+      branch_name: r.branch_name,
+      total: r.total,
+      net,
+      rate: r.rate,
+      due,
+    });
+  }
+  const people = [...byPerson.values()];
+  const totals = people.reduce(
+    (acc, p) => ({
+      sales: acc.sales + p.sales,
+      net: round2(acc.net + p.net),
+      due: round2(acc.due + p.due),
+    }),
+    { sales: 0, net: 0, due: 0 },
+  );
+  return { people, totals };
 }
 
 /**
@@ -128,7 +246,7 @@ function validate({ name, monthlySalary }) {
  * their history should not be split across two accounts.
  */
 export function createEmployee(input, userId = null) {
-  const { name, salary } = validate(input);
+  const { name, salary, rate } = validate(input);
 
   return transaction(() => {
     let customerId = input.customerId ? Number(input.customerId) : null;
@@ -161,8 +279,9 @@ export function createEmployee(input, userId = null) {
     const info = db
       .prepare(
         `INSERT INTO employees
-           (customer_id, user_id, name, phone, job_title, monthly_salary, started_on, branch_id, note)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (customer_id, user_id, name, phone, job_title, monthly_salary, started_on, branch_id, note,
+            commission_rate)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         customerId,
@@ -174,6 +293,7 @@ export function createEmployee(input, userId = null) {
         input.startedOn || null,
         input.branchId ?? null,
         input.note?.trim() || null,
+        rate,
       );
 
     const employeeId = Number(info.lastInsertRowid);
@@ -206,6 +326,7 @@ export function updateEmployee(id, input) {
     phone: 'phone',
     jobTitle: 'job_title',
     monthlySalary: 'monthly_salary',
+    commissionRate: 'commission_rate',
     startedOn: 'started_on',
     branchId: 'branch_id',
     note: 'note',
@@ -216,13 +337,18 @@ export function updateEmployee(id, input) {
     if (input[from] !== undefined) merged[column] = input[from];
   }
 
-  const { name, salary } = validate({ name: merged.name, monthlySalary: merged.monthly_salary });
+  const { name, salary, rate } = validate({
+    name: merged.name,
+    monthlySalary: merged.monthly_salary,
+    commissionRate: merged.commission_rate,
+  });
 
   return transaction(() => {
     db.prepare(
       `UPDATE employees
          SET name = ?, phone = ?, job_title = ?, monthly_salary = ?, started_on = ?,
-             branch_id = ?, note = ?, active = ?, user_id = ?, updated_at = datetime('now')
+             branch_id = ?, note = ?, active = ?, user_id = ?, commission_rate = ?,
+             updated_at = datetime('now')
        WHERE id = ?`,
     ).run(
       name,
@@ -234,6 +360,7 @@ export function updateEmployee(id, input) {
       merged.note || null,
       merged.active ? 1 : 0,
       merged.user_id ?? null,
+      rate,
       id,
     );
 

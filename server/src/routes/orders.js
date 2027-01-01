@@ -221,6 +221,7 @@ router.post('/', requireAuth, requirePermission('register'), (req, res) => {
     changeUsd: requestedChangeUsd = null,
     changeLbp: requestedChangeLbp = null,
     customerId = null,
+    salespersonId = null,
     buyerName = null,
     buyerPhone = null,
     accounts = [],
@@ -287,6 +288,18 @@ router.post('/', requireAuth, requirePermission('register'), (req, res) => {
   }
   if (!hasTenders && paymentMethod === 'account' && !customerId) {
     return res.status(400).json({ error: 'A customer is required for an account sale' });
+  }
+  /*
+   * Who made the sale, for the incentive on it: somebody on the payroll, still
+   * working here. The rate they are on is written onto the sale, so a change
+   * to it next month does not rewrite this one.
+   */
+  let salesperson = null;
+  if (salespersonId) {
+    salesperson = db
+      .prepare('SELECT id, commission_rate FROM employees WHERE id = ? AND active = 1')
+      .get(Number(salespersonId));
+    if (!salesperson) return res.status(400).json({ error: 'That salesperson is not on the payroll' });
   }
   /*
    * A discount is three different things depending on how it was agreed.
@@ -747,9 +760,9 @@ router.post('/', requireAuth, requirePermission('register'), (req, res) => {
           amount_tendered, change_due, status,
           exchange_rate, paid_usd, paid_lbp, change_usd, change_lbp, change_currency,
           buyer_name, buyer_phone, branch_id, cash_session_id, client_ref,
-          trade_in_value, trade_in_id
+          trade_in_value, trade_in_id, salesperson_id, incentive_rate
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         orderNumber, req.user.id, customerId || null, subtotal, discountAmount, tax, total,
         split ? dominantMethod(split) : paymentMethod,
@@ -770,6 +783,8 @@ router.post('/', requireAuth, requirePermission('register'), (req, res) => {
         clientRef ? String(clientRef) : null,
         tradeInValue,
         tradeInRecord?.tradeInId ?? null,
+        salesperson?.id ?? null,
+        salesperson ? salesperson.commission_rate : null,
       );
 
       const orderId = orderInfo.lastInsertRowid;
@@ -1150,10 +1165,11 @@ router.post('/', requireAuth, requirePermission('register'), (req, res) => {
      */
     const order = db
       .prepare(
-        `SELECT o.*, u.name AS cashier_name, c.name AS customer_name
+        `SELECT o.*, u.name AS cashier_name, c.name AS customer_name, sp.name AS salesperson_name
          FROM orders o
          JOIN users u ON u.id = o.cashier_id
          LEFT JOIN customers c ON c.id = o.customer_id
+         LEFT JOIN employees sp ON sp.id = o.salesperson_id
          WHERE o.id = ?`,
       )
       .get(result.orderId);
@@ -1213,12 +1229,13 @@ router.get('/', requireAuth, (req, res) => {
    * Whish balance against the day's sales had to open each one. The tender
    * carries the name (see lib/tenders.js), so the row carries it too.
    */
-  let sql = `SELECT o.*, u.name AS cashier_name, c.name AS customer_name,
+  let sql = `SELECT o.*, u.name AS cashier_name, c.name AS customer_name, sp.name AS salesperson_name,
     (SELECT op.label FROM order_payments op
       WHERE op.order_id = o.id AND op.method = 'card' AND op.label IS NOT NULL AND op.label != ''
       ORDER BY op.id LIMIT 1) AS card_label
     FROM orders o JOIN users u ON u.id = o.cashier_id
-    LEFT JOIN customers c ON c.id = o.customer_id WHERE 1=1`;
+    LEFT JOIN customers c ON c.id = o.customer_id
+    LEFT JOIN employees sp ON sp.id = o.salesperson_id WHERE 1=1`;
   const params = [];
 
   /*
@@ -1388,9 +1405,10 @@ router.get('/', requireAuth, (req, res) => {
 
 router.get('/:id', requireAuth, (req, res) => {
   const order = db.prepare(`
-    SELECT o.*, u.name AS cashier_name, c.name AS customer_name
+    SELECT o.*, u.name AS cashier_name, c.name AS customer_name, sp.name AS salesperson_name
     FROM orders o JOIN users u ON u.id = o.cashier_id
-    LEFT JOIN customers c ON c.id = o.customer_id WHERE o.id = ?
+    LEFT JOIN customers c ON c.id = o.customer_id
+    LEFT JOIN employees sp ON sp.id = o.salesperson_id WHERE o.id = ?
   `).get(req.params.id);
   if (!order) return res.status(404).json({ error: 'Order not found' });
   /*

@@ -157,6 +157,8 @@ const AR = {
   Charge: 'تحصيل',
   'New sale': 'فاتورة جديدة',
   'Add customer': 'إضافة زبون',
+  'Sold by': 'البائع',
+  Nobody: 'لا أحد',
   'Change customer': 'تغيير الزبون',
   'Choose a customer': 'اختر زبوناً',
   'A new version of the app is ready.': 'نسخة جديدة من التطبيق جاهزة.',

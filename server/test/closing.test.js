@@ -21,6 +21,15 @@ const serverRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PORT = 4652;
 const BASE = `http://127.0.0.1:${PORT}/api`;
 
+/*
+ * The years are taken from the clock. A sale rung up during the test is dated
+ * today, and "this year" has to be the year today is in — a test that named
+ * 2026 broke the morning 2027 began.
+ */
+const THIS = new Date().getUTCFullYear();
+const OLD = THIS - 1;
+const NEXT = THIS + 1;
+
 let child;
 let workDir;
 let token;
@@ -101,8 +110,8 @@ before(async () => {
   })).json.product;
 
   // Last year's trading: earned 1,000, spent 400 on rent.
-  await write('2025-06-01', '1110', '4100', 1000, 'Sales in the old year');
-  await write('2025-06-02', '5300', '1110', 400, 'Rent in the old year');
+  await write(`${OLD}-06-01`, '1110', '4100', 1000, 'Sales in the old year');
+  await write(`${OLD}-06-02`, '5300', '1110', 400, 'Rent in the old year');
 
   cashBeforeClosing = (await req('GET', '/ledger/trial-balance')).json
     .accounts.find((a) => a.code === '1110').balance;
@@ -114,7 +123,7 @@ after(() => {
 });
 
 test('the preview shows what would move, account by account', async () => {
-  const { preview } = (await req('GET', '/ledger/closings?to=2025-12-31')).json;
+  const { preview } = (await req('GET', `/ledger/closings?to=${OLD}-12-31`)).json;
   assert.equal(preview.earned, 1000);
   assert.equal(preview.spent, 400);
   assert.equal(preview.profit, 600);
@@ -123,7 +132,7 @@ test('the preview shows what would move, account by account', async () => {
 });
 
 test('closing empties the year into retained earnings', async () => {
-  const closed = await req('POST', '/ledger/closings', { to: '2025-12-31' });
+  const closed = await req('POST', '/ledger/closings', { to: `${OLD}-12-31` });
   assert.equal(closed.status, 201, JSON.stringify(closed.json));
 
   assert.equal(await balanceOf('4100'), 0, 'the earning is gone from this year');
@@ -144,15 +153,15 @@ test('what the shop owns is untouched — only what it earned is swept', async (
 });
 
 test('nothing can be posted back into the closed year', async () => {
-  const refused = await write('2025-08-01', '5300', '1110', 50, 'A late invoice');
+  const refused = await write(`${OLD}-08-01`, '5300', '1110', 50, 'A late invoice');
   assert.equal(refused.status, 400);
-  assert.match(refused.json.error, /closed through 2025-12-31/);
+  assert.match(refused.json.error, new RegExp(`closed through ${OLD}-12-31`));
 
   assert.equal(await balanceOf('3900'), 600, 'so last year’s profit cannot move');
 });
 
 test('and the day after the line is open', async () => {
-  const fine = await write('2026-01-02', '5300', '1110', 50, 'This year’s rent');
+  const fine = await write(`${THIS}-01-02`, '5300', '1110', 50, 'This year’s rent');
   assert.equal(fine.status, 201, JSON.stringify(fine.json));
   assert.equal(await balanceOf('5300'), 50, 'which starts the new year from nothing');
 });
@@ -179,14 +188,14 @@ test('a closed year does not stop the shop trading', async () => {
 });
 
 test('closing the same period twice is refused', async () => {
-  const again = await req('POST', '/ledger/closings', { to: '2025-12-31' });
+  const again = await req('POST', '/ledger/closings', { to: `${OLD}-12-31` });
   assert.equal(again.status, 400);
   assert.match(again.json.error, /already closed/i);
 });
 
 test('closing a second period only sweeps what came after the first', async () => {
   const before3900 = await balanceOf('3900');
-  const closed = await req('POST', '/ledger/closings', { to: '2026-12-31' });
+  const closed = await req('POST', '/ledger/closings', { to: `${THIS}-12-31` });
   assert.equal(closed.status, 201, JSON.stringify(closed.json));
 
   // This year: 100 earned, 50 of rent, and the cost of the charger sold.
@@ -199,7 +208,7 @@ test('closing a second period only sweeps what came after the first', async () =
 test('reopening puts it back, and says so rather than hiding it', async () => {
   const list = (await req('GET', '/ledger/closings')).json.closings;
   const latest = list[0];
-  assert.equal(latest.period_end, '2026-12-31');
+  assert.equal(latest.period_end, `${THIS}-12-31`);
 
   const opened = await req('POST', `/ledger/closings/${latest.id}/reopen`);
   assert.equal(opened.status, 200, JSON.stringify(opened.json));
@@ -218,10 +227,10 @@ test('reopening puts it back, and says so rather than hiding it', async () => {
 
 test('periods come undone in the order they were shut', async () => {
   const list = (await req('GET', '/ledger/closings')).json.closings;
-  const older = list.find((c) => c.period_end === '2025-12-31' && !c.reopened_at);
+  const older = list.find((c) => c.period_end === `${OLD}-12-31` && !c.reopened_at);
   assert.ok(older, 'the old year is still shut');
 
-  // 2026 is already reopened, so 2025 is now the most recent standing closing
+  // This year is already reopened, so the old year is now the most recent standing closing
   // and may be reopened — which is the rule, not an exception to it.
   const opened = await req('POST', `/ledger/closings/${older.id}/reopen`);
   assert.equal(opened.status, 200, JSON.stringify(opened.json));
@@ -234,5 +243,5 @@ test('the books are not open to a cashier, and neither is closing them', async (
   const cashier = (await req('POST', '/auth/login', { username: 'cashier', password: 'cashier123' }))
     .json.token;
   assert.equal((await req('GET', '/ledger/closings', null, cashier)).status, 403);
-  assert.equal((await req('POST', '/ledger/closings', { to: '2027-12-31' }, cashier)).status, 403);
+  assert.equal((await req('POST', '/ledger/closings', { to: `${NEXT}-12-31` }, cashier)).status, 403);
 });

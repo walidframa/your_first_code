@@ -5884,6 +5884,55 @@ try {
   });
   await shot('employees');
 
+  await step('a salesperson is given a cut, and the register asks who sold it', async () => {
+    // Five percent, set where the wage is set.
+    await page.click('button[aria-label="Edit Karim Saad"]');
+    await page.waitForSelector('[role=dialog] >> text=Edit', { timeout: 15000 });
+    const dialog = page.locator('[role=dialog]').last();
+    await dialog.getByRole('spinbutton', { name: 'Sales incentive %' }).fill('5');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await page.waitForSelector('tr:has-text("Karim Saad") >> text=5%', { timeout: 15000 });
+
+    // Something on the shelf to sell.
+    await page.evaluate(async () => {
+      const token = localStorage.getItem('pos_token') || sessionStorage.getItem('pos_token');
+      const res = await fetch('/api/products', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Incentive pen', sku: 'INC-PEN', price: 20, cost: 8, stock: 5 }),
+      });
+      if (!res.ok) throw new Error(`could not stock the pen: ${res.status}`);
+    });
+
+    // The cashier is not on the payroll, so nobody is filled in — and Karim can be named.
+    await page.goto(`${BASE_URL}/`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('text=Current sale', { timeout: 15000 });
+    await page.waitForSelector('[data-salesperson]', { timeout: 15000 });
+    await page.selectOption('[data-salesperson]', { label: 'Karim Saad' });
+    await page.fill('input[placeholder*="Scan"]', 'Incentive pen');
+    await page.waitForTimeout(600);
+    await page.locator('section button', { hasText: 'Incentive pen' }).first().click();
+    await page.click('aside button:has-text("Charge $")');
+    await page.click('[role=dialog] button:has-text("Card")');
+    await page.click('[role=dialog] button:has-text("Confirm $")');
+    await page.waitForSelector('text=Payment complete', { timeout: 15000 });
+    await page.click('button:has-text("New sale")');
+    // The next sale starts from the cashier's own name again, not the last one picked.
+    const left = await page.locator('[data-salesperson]').inputValue();
+    if (left !== '') throw new Error(`the salesperson carried over to the next sale: ${left}`);
+  });
+
+  await step('and the incentives report says what they are owed', async () => {
+    await page.goto(`${BASE_URL}/admin/incentives`, { waitUntil: 'networkidle' });
+    const row = page.locator('[data-incentive-row="Karim Saad"]');
+    await row.waitFor({ timeout: 15000 });
+    const text = await row.innerText();
+    // 5% of a $20 sale, before tax.
+    if (!text.includes('$1.00')) throw new Error(`Karim should be owed $1.00, row says: ${text}`);
+    await row.click();
+    await page.waitForSelector('text=ORD-', { timeout: 10000 });
+  });
+
   console.log('\nOn a small screen, and on a square counter monitor');
 
   /*

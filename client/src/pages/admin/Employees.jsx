@@ -56,6 +56,7 @@ function EmployeeForm({ employee, onClose, onSaved }) {
     phone: employee?.phone || '',
     jobTitle: employee?.job_title || '',
     monthlySalary: employee?.monthly_salary ?? '',
+    commissionRate: employee?.commission_rate || '',
     startedOn: employee?.started_on || '',
     note: employee?.note || '',
     openingBalance: '',
@@ -75,6 +76,7 @@ function EmployeeForm({ employee, onClose, onSaved }) {
         phone: form.phone.trim() || null,
         jobTitle: form.jobTitle.trim() || null,
         monthlySalary: Number(form.monthlySalary) || 0,
+        commissionRate: Number(form.commissionRate) || 0,
         startedOn: form.startedOn || null,
         note: form.note.trim() || null,
       };
@@ -113,6 +115,16 @@ function EmployeeForm({ employee, onClose, onSaved }) {
           value={form.monthlySalary}
           onChange={set('monthlySalary')}
           hint="What one month puts on their account"
+        />
+        <Input
+          label="Sales incentive %"
+          type="number"
+          step="0.1"
+          min="0"
+          max="100"
+          value={form.commissionRate}
+          onChange={set('commissionRate')}
+          hint="Of each sale rung up under their name"
         />
         <Input label="Started" type="date" value={form.startedOn} onChange={set('startedOn')} />
         {!editing && (
@@ -312,6 +324,9 @@ function EmployeeModal({ id, onClose, onChanged }) {
                 </div>
                 <div className="text-right text-sm text-slate-500">
                   <p className="tnum">{money(employee.monthly_salary)} a month</p>
+                  {employee.commission_rate > 0 && (
+                    <p className="tnum text-xs">{employee.commission_rate}% on what they sell</p>
+                  )}
                   {employee.started_on && <p className="text-xs">since {employee.started_on}</p>}
                 </div>
               </div>
@@ -556,6 +571,7 @@ export default function Employees() {
                   <th className="px-5 py-2 font-medium">Name</th>
                   <th className="px-3 py-2 font-medium">Job</th>
                   <th className="px-3 py-2 text-right font-medium">Salary</th>
+                  <th className="px-3 py-2 text-right font-medium">Incentive</th>
                   <th className="px-3 py-2 font-medium">Standing</th>
                   <th className="px-5 py-2 text-right font-medium">Actions</th>
                 </tr>
@@ -573,6 +589,9 @@ export default function Employees() {
                     <td className="px-3 py-2.5 text-slate-600">{e.job_title || '—'}</td>
                     <td className="tnum px-3 py-2.5 text-right text-slate-700">
                       {money(e.monthly_salary)}
+                    </td>
+                    <td className="tnum px-3 py-2.5 text-right text-slate-500">
+                      {e.commission_rate > 0 ? `${e.commission_rate}%` : '—'}
                     </td>
                     <td className="px-3 py-2.5">
                       <Standing employee={e} />

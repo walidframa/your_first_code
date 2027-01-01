@@ -16,6 +16,7 @@ import AdminImport from './pages/admin/Import';
 import AdminOrders from './pages/admin/Orders';
 import AdminInstallments from './pages/admin/Installments';
 import AdminEmployees from './pages/admin/Employees';
+import AdminIncentives from './pages/admin/Incentives';
 import AdminUsers from './pages/admin/Users';
 import AdminBranches from './pages/admin/Branches';
 import AdminStockTransfers from './pages/admin/StockTransfers';
@@ -452,6 +453,14 @@ export const SHELL_ROUTES = (
       element={
         <ProtectedRoute roles={['admin']}>
           <AdminEmployees />
+        </ProtectedRoute>
+      }
+    />
+    <Route
+      path="/admin/incentives"
+      element={
+        <ProtectedRoute roles={['admin']}>
+          <AdminIncentives />
         </ProtectedRoute>
       }
     />
