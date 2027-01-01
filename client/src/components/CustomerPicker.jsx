@@ -11,7 +11,14 @@ import { matchesSearch } from '../lib/search';
  * Attaches a customer to the sale in progress. Optional for cash and card;
  * required before a sale can go on account.
  */
-export default function CustomerPicker({ customer, onChange }) {
+/**
+ * Who the sale is for, and the way to change it.
+ *
+ * `compact` is the top-bar form: one line, sized like the bar's other
+ * buttons, and the chosen customer's chip is itself the way to pick somebody
+ * else, because there is no room under it for a second line saying so.
+ */
+export default function CustomerPicker({ customer, onChange, compact = false }) {
   const t = useT();
   const { can } = useAuth();
   const [open, setOpen] = useState(false);
@@ -44,46 +51,12 @@ export default function CustomerPicker({ customer, onChange }) {
   );
   const anyStaff = (customers || []).some((c) => c.is_staff);
 
-  return (
+  /*
+   * The chooser and the quick-create, shared by both forms below. Built
+   * before the returns so that neither form reaches for it too early.
+   */
+  const chooser = (
     <>
-      {customer ? (
-        <div className="flex items-center gap-2 rounded-lg bg-brand-50 px-2.5 py-1.5">
-          <UserRound size={14} className="shrink-0 text-brand-700" />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-medium text-brand-900">
-              {customer.name}
-              {customer.is_staff && <span className="ml-1 text-[10px] text-brand-700">· {t('Staff')}</span>}
-            </p>
-            {customer.balance > 0.005 && (
-              <p className="tnum text-[11px] text-brand-700">{t('owes')} {money(customer.balance)}</p>
-            )}
-          </div>
-          <button
-            onClick={() => onChange(null)}
-            aria-label="Remove customer"
-            className="rounded p-0.5 text-brand-700 transition hover:bg-brand-100"
-          >
-            <X size={13} />
-          </button>
-        </div>
-      ) : (
-        <button
-          onClick={() => setOpen(true)}
-          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-slate-100"
-        >
-          <UserPlus size={14} /> {t('Add customer')}
-        </button>
-      )}
-
-      {customer && (
-        <button
-          onClick={() => setOpen(true)}
-          className="mt-1 w-full text-left text-[11px] text-slate-400 transition hover:text-slate-600"
-        >
-          {t('Change customer')}
-        </button>
-      )}
-
       <Modal open={open} onClose={() => setOpen(false)} title={t('Choose a customer')} size="md">
         <div className="relative mb-3">
           <Search size={16} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
@@ -210,6 +183,92 @@ export default function CustomerPicker({ customer, onChange }) {
           onChange({ ...party, balance: party.balance ?? 0 });
         }}
       />
+    </>
+  );
+
+  if (compact) {
+    return (
+      <>
+        {customer ? (
+          <div className="flex h-10 max-w-xs min-w-0 items-center gap-1 rounded-xl bg-brand-50 ps-1 pe-1.5">
+            <button
+              type="button"
+              onClick={() => setOpen(true)}
+              title={t('Change customer')}
+              className="flex h-8 min-w-0 items-center gap-2 rounded-lg px-2 text-start transition hover:bg-brand-100"
+            >
+              <UserRound size={15} className="shrink-0 text-brand-700" />
+              <span className="truncate text-sm font-medium text-brand-900">
+                {customer.name}
+                {customer.is_staff && <span className="ms-1 text-[10px] text-brand-700">· {t('Staff')}</span>}
+              </span>
+              {customer.balance > 0.005 && (
+                <span className="tnum shrink-0 text-xs text-brand-700">
+                  {t('owes')} {money(customer.balance)}
+                </span>
+              )}
+            </button>
+            <button
+              onClick={() => onChange(null)}
+              aria-label="Remove customer"
+              className="rounded-md p-1 text-brand-700 transition hover:bg-brand-100"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        ) : (
+          <button
+            onClick={() => setOpen(true)}
+            className="flex h-10 shrink-0 items-center gap-2 rounded-xl px-3 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+          >
+            <UserPlus size={16} /> {t('Add customer')}
+          </button>
+        )}
+        {chooser}
+      </>
+    );
+  }
+
+  return (
+    <>
+      {customer ? (
+        <div className="flex items-center gap-2 rounded-lg bg-brand-50 px-2.5 py-1.5">
+          <UserRound size={14} className="shrink-0 text-brand-700" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs font-medium text-brand-900">
+              {customer.name}
+              {customer.is_staff && <span className="ml-1 text-[10px] text-brand-700">· {t('Staff')}</span>}
+            </p>
+            {customer.balance > 0.005 && (
+              <p className="tnum text-[11px] text-brand-700">{t('owes')} {money(customer.balance)}</p>
+            )}
+          </div>
+          <button
+            onClick={() => onChange(null)}
+            aria-label="Remove customer"
+            className="rounded p-0.5 text-brand-700 transition hover:bg-brand-100"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      ) : (
+        <button
+          onClick={() => setOpen(true)}
+          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-500 transition hover:bg-slate-100"
+        >
+          <UserPlus size={14} /> {t('Add customer')}
+        </button>
+      )}
+
+      {customer && (
+        <button
+          onClick={() => setOpen(true)}
+          className="mt-1 w-full text-left text-[11px] text-slate-400 transition hover:text-slate-600"
+        >
+          {t('Change customer')}
+        </button>
+      )}
+      {chooser}
     </>
   );
 }
