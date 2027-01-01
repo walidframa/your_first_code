@@ -15,17 +15,24 @@ import { addExpense, deleteExpense } from './expenses.js';
 import { shopDay } from './shopTime.js';
 
 /**
- * When a document's account entries are dated.
+ * When a document counts, if not at the moment it was written or confirmed.
  *
  * The date written on the paper, at noon, when it is not today's — so an
- * invoice dated last week sits in last week on the customer's statement, and
- * one dated ahead waits for its day. Today's paper is dated now, to the
- * minute, like everything else that happens today.
+ * invoice dated last week sits in last week in the profit report and on the
+ * customer's statement, and one dated ahead waits for its day. Today's paper
+ * gets null: it is dated now, to the minute, like everything else that
+ * happens today, which is what keeps it inside the sitting it was rung up in.
+ * Noon rather than midnight so the day lands inside the shop's day whatever
+ * zone the shop keeps.
  */
-function postedAt(doc) {
-  const day = doc.issue_date;
+export function effectiveAt(day) {
   if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day) || day === shopDay()) return null;
   return `${day} 12:00:00`;
+}
+
+/** The account entries follow the same clock. */
+function postedAt(doc) {
+  return effectiveAt(doc.issue_date);
 }
 
 /*

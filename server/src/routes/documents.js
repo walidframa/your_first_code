@@ -26,6 +26,7 @@ import {
   settlement,
   totalsFor,
   productsBelowZero,
+  effectiveAt,
 } from '../lib/documents.js';
 import {
   currentSession,
@@ -242,8 +243,8 @@ router.post('/', requireAuth, requirePermission('documents'), (req, res) => {
           `INSERT INTO documents
              (doc_type, doc_number, party_type, party_id, status, valid_until, subtotal,
               discount_percent, discount, tax, total, exchange_rate, on_account, notes, user_id,
-              paid_usd, paid_lbp, payment_method, branch_id, charges, discount_mode, issue_date)
-           VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              paid_usd, paid_lbp, payment_method, branch_id, charges, discount_mode, issue_date, effective_at)
+           VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           docType,
@@ -279,6 +280,7 @@ router.post('/', requireAuth, requirePermission('documents'), (req, res) => {
           totals.charges,
           totals.discountMode,
           issueDate || shopDay(),
+          effectiveAt(issueDate),
         );
 
       const insertItem = db.prepare(
@@ -428,7 +430,8 @@ router.put('/:id', requireAuth, requirePermission('documents'), (req, res) => {
       db.prepare(
         `UPDATE documents SET party_type = ?, party_id = ?, valid_until = ?, subtotal = ?, discount_percent = ?,
            discount = ?, tax = ?, total = ?, on_account = ?, notes = ?,
-           paid_usd = ?, paid_lbp = ?, payment_method = ?, charges = ?, discount_mode = ?, issue_date = ?
+           paid_usd = ?, paid_lbp = ?, payment_method = ?, charges = ?, discount_mode = ?, issue_date = ?,
+           effective_at = ?
          WHERE id = ?`,
       ).run(
         nextPartyType,
@@ -447,6 +450,7 @@ router.put('/:id', requireAuth, requirePermission('documents'), (req, res) => {
         totals.charges,
         totals.discountMode,
         issueDate ? issueDate : doc.issue_date,
+        effectiveAt(issueDate ? issueDate : doc.issue_date),
         doc.id,
       );
       /* The old version's charges were reversed above with everything else, so
@@ -573,9 +577,10 @@ router.post('/:id/confirm', requireAuth, requirePermission('documents'), (req, r
   try {
     transaction(() => {
       applyEffects(doc, itemsOf(doc.id), req.user.id, doc.doc_number, accountId);
-      db.prepare("UPDATE documents SET status = 'confirmed', confirmed_at = datetime('now') WHERE id = ?").run(
-        doc.id,
-      );
+      // Counted at the date on the paper if that is not today, else at this minute.
+      db.prepare(
+        "UPDATE documents SET status = 'confirmed', confirmed_at = datetime('now'), effective_at = ? WHERE id = ?",
+      ).run(effectiveAt(doc.issue_date), doc.id);
     })();
 
     const saved = getDocument(doc.id);

@@ -140,6 +140,11 @@ test('a document takes the date written on it, and the statement reads that date
   );
   assert.equal(s.totals.charged, 60);
 
+  // And the profit report counts it in its own month, not this one.
+  const profit = await req('GET', `/expenses/profit?from=${behindFrom}&to=${behindTo}`);
+  assert.equal(profit.status, 200);
+  assert.ok(profit.json.invoices.revenue >= 60, `the invoice is in its month's profit: ${JSON.stringify(profit.json.invoices)}`);
+
   // A paper dated today is dated now, to the minute, like everything else.
   const nowDoc = await req('POST', '/documents', {
     docType: 'quotation',
@@ -149,6 +154,7 @@ test('a document takes the date written on it, and the statement reads that date
   });
   assert.equal(nowDoc.status, 201);
   assert.match(nowDoc.json.document.issue_date, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(nowDoc.json.document.effective_at, null, 'today’s paper keeps its real minute');
 });
 
 test('an expense can be dated ahead, and this year still shows it', async () => {
