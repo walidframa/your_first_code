@@ -1085,6 +1085,16 @@ try {
     await page.waitForSelector('text=Bagel: 1', { timeout: 10000 });
     if ((await row.locator('input[data-count-input]').inputValue()) !== '1') throw new Error('the scan did not count');
   });
+  await step('the rows the records say are empty can be hidden while counting', async () => {
+    const box = page.locator('[data-count-hide-empty]');
+    await box.check();
+    // Nothing left in view has nothing on record (the counted rows stay).
+    const onRecord = await page.locator('tr[data-count-row] td:nth-child(2)').allInnerTexts();
+    const empties = onRecord.filter((t) => Number(t.trim().split(/\s/)[0]) <= 0);
+    if (empties.length) throw new Error(`${empties.length} empty rows still showing`);
+    await box.uncheck();
+    await page.locator('tr[data-count-row]', { hasText: 'Croissant' }).waitFor({ timeout: 10000 });
+  });
   await shot('stock-count');
 
   await step('applying the count corrects the shelf and logs it in the count’s name', async () => {

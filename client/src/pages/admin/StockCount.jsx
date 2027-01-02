@@ -23,6 +23,7 @@ import { when } from '../../lib/when';
 import {
   STATUS_LABELS,
   STATUS_TONES,
+  emptyOnRecord,
   findByCode,
   hasVariance,
   keepsRow,
@@ -213,6 +214,16 @@ export default function StockCount() {
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
+  /*
+   * Skip what the records say is not there. Remembered, because a shop that
+   * wants it wants it on every count, and it is a question of how that shop
+   * counts rather than of this count.
+   */
+  const [hideEmpty, setHideEmpty] = useState(() => localStorage.getItem('pos_count_hide_empty') === 'true');
+  function chooseHideEmpty(next) {
+    setHideEmpty(next);
+    localStorage.setItem('pos_count_hide_empty', String(next));
+  }
   const [code, setCode] = useState('');
   const [scanning, setScanning] = useState(false);
   const [drafts, setDrafts] = useState({});
@@ -399,10 +410,15 @@ export default function StockCount() {
     }
   }
 
-  const shown = useMemo(() => {
+  const { shown, emptyHidden } = useMemo(() => {
     const term = search.trim().toLowerCase();
-    return items.filter((it) => keepsRow(filter, it) && matchesSearch(term, it.name, it.sku, it.supplier, it.category_name));
-  }, [items, filter, search]);
+    const matching = items.filter(
+      (it) => keepsRow(filter, it) && matchesSearch(term, it.name, it.sku, it.supplier, it.category_name),
+    );
+    if (!hideEmpty) return { shown: matching, emptyHidden: 0 };
+    const kept = matching.filter((it) => !emptyOnRecord(it));
+    return { shown: kept, emptyHidden: matching.length - kept.length };
+  }, [items, filter, search, hideEmpty]);
 
   const exportColumns = useMemo(
     () => [
@@ -578,13 +594,38 @@ export default function StockCount() {
                 </button>
               ))}
             </div>
+            <label
+              className="flex items-center gap-2 text-sm whitespace-nowrap text-slate-600"
+              title="Skip the products the records say are empty and nobody has counted yet"
+            >
+              <input
+                type="checkbox"
+                data-count-hide-empty=""
+                checked={hideEmpty}
+                onChange={(e) => chooseHideEmpty(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 accent-brand-600"
+              />
+              Hide 0 on record
+            </label>
           </div>
 
           {shown.length === 0 ? (
             <EmptyState
               icon={filter === 'remaining' ? Check : Search}
-              title={filter === 'remaining' && !search ? 'Everything is counted' : 'No product matches'}
-              description={filter === 'remaining' && !search ? 'Apply the count to put the records right.' : 'Try another filter or search.'}
+              title={
+                emptyHidden > 0
+                  ? 'Only empty shelves left'
+                  : filter === 'remaining' && !search
+                    ? 'Everything is counted'
+                    : 'No product matches'
+              }
+              description={
+                emptyHidden > 0
+                  ? `${emptyHidden} product${emptyHidden === 1 ? '' : 's'} with 0 on record ${emptyHidden === 1 ? 'is' : 'are'} hidden — untick “Hide 0 on record” to see ${emptyHidden === 1 ? 'it' : 'them'}.`
+                  : filter === 'remaining' && !search
+                    ? 'Apply the count to put the records right.'
+                    : 'Try another filter or search.'
+              }
             />
           ) : (
             <div className="overflow-x-auto">
