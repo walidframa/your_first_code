@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
 import { warehouseBranchId } from '../lib/branches.js';
+import { can } from '../lib/permissions.js';
 import {
   cancelTransfer,
   listTransfers,
@@ -55,10 +56,15 @@ router.post('/', ...stockroom, (req, res) => {
    * warehouse, which anybody allowed to move stock may draw on from their own
    * counter. Nobody stands at a warehouse to sell, so "walk over there first"
    * would just be a branch switch nobody meant to make.
+   *
+   * Somebody who may see every branch may send from any of them, for the
+   * same reason: the owner at the main shop calling goods back from
+   * Ashrafieh is not served by being told to switch there first, and the
+   * switch would have let them do it anyway.
    */
   const warehouse = warehouseBranchId();
   const asked = Number(req.body?.fromBranchId) || null;
-  if (asked && asked !== req.branchId && asked !== warehouse) {
+  if (asked && asked !== req.branchId && asked !== warehouse && !can(req.user, 'branches')) {
     return res.status(400).json({ error: 'Stock can only be sent from the branch you are at, or from the warehouse' });
   }
   try {

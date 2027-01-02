@@ -1415,17 +1415,29 @@ test('a shop pulls stock from the warehouse without walking over there', async (
   assert.equal((await product(made.sku, mainBranch.id)).stock, 4, 'and landed on the shop shelf');
 });
 
-test('but not from another shop’s shelf', async () => {
+test('but another shop’s shelf only by somebody who may see every branch', async () => {
   const made = await makeProduct(3, saida.id);
-  const refused = await req(
+  const move = { fromBranchId: saida.id, toBranchId: mainBranch.id, items: [{ productId: made.id, quantity: 1 }] };
+
+  // Somebody allowed to move stock, but not to see every branch, is held to
+  // their own shelf and the warehouse.
+  const hired = await req(
     'POST',
-    '/stock-transfers',
-    { fromBranchId: saida.id, toBranchId: mainBranch.id, items: [{ productId: made.id, quantity: 1 }] },
+    '/users',
+    { name: 'Main mover', username: 'mainmover', password: 'counter123', role: 'cashier', permissions: ['register', 'transfer_stock'] },
     adminToken,
-    mainBranch.id,
   );
-  assert.equal(refused.status, 400);
+  assert.equal(hired.status, 201, JSON.stringify(hired.json));
+  const moverToken = (await req('POST', '/auth/login', { username: 'mainmover', password: 'counter123' })).json.token;
+  const refused = await req('POST', '/stock-transfers', move, moverToken, mainBranch.id);
+  assert.equal(refused.status, 400, JSON.stringify(refused.json));
   assert.match(refused.json.error, /branch you are at, or from the warehouse/);
+
+  // The owner may reach onto Saida's shelf from the main shop's screen.
+  const sent = await req('POST', '/stock-transfers', move, adminToken, mainBranch.id);
+  assert.equal(sent.status, 201, JSON.stringify(sent.json));
+  assert.equal(sent.json.transfer.from_branch_id, saida.id);
+  assert.equal((await product(made.sku, saida.id)).stock, 2, 'off the Saida shelf the moment it is sent');
 });
 
 test('the main branch cannot be made the warehouse', async () => {

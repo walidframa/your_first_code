@@ -5439,6 +5439,32 @@ try {
     const back = await onTheShelf();
     if (back !== 6) throw new Error(`coming back showed ${back} rather than 6`);
   });
+  await step('the owner moves stock from another branch to here without walking over', async () => {
+    await goTo('Move stock');
+    const open = page.locator('button:has-text("Send stock"), button:has-text("Pull from the warehouse")').first();
+    await open.waitFor({ timeout: 15000 });
+    await open.click();
+    const dialog = page.locator('[role=dialog]').last();
+    await dialog.getByLabel('From where').selectOption({ label: 'Saida' });
+    await dialog.locator('text=Out of Saida').waitFor({ timeout: 10000 });
+    await page.fill('input[aria-label="Find a product to send"]', 'Braided cable');
+    await page.waitForTimeout(400);
+    const match = dialog.locator('li button:has-text("Braided cable")').first();
+    await match.waitFor({ timeout: 10000 });
+    // The figure is Saida's shelf, not this one's.
+    if (!/4 there/.test(await match.innerText())) {
+      throw new Error(`the match counts the wrong shelf: ${(await match.innerText()).trim()}`);
+    }
+    await match.click();
+    await dialog.locator('[data-qty-for]').first().fill('1');
+    await page.click('button:has-text("Send it")');
+    await page.waitForSelector('text=/TR-\\d+ sent from Saida/', { timeout: 15000 });
+    await page.waitForSelector('text=/On the way to /', { timeout: 15000 });
+    await page.click('button:has-text("Receive")');
+    await page.waitForSelector('[role=dialog] >> text=Braided cable', { timeout: 10000 });
+    await page.click('button:has-text("Receive it")');
+    await page.waitForSelector('text=/TR-\\d+ received/', { timeout: 15000 });
+  });
 
   await step('somebody hired onto a branch opens at that branch, on a shared machine', async () => {
     /*
