@@ -59,6 +59,19 @@ export function keepsRow(filter, item) {
   return true;
 }
 
+/**
+ * A row the records say is empty and nobody has counted yet.
+ *
+ * Most of a long count is these: products the shop has not stocked for
+ * months, listed because they are in the category. Hiding them is a switch on
+ * the count screen, and it hides only the uncounted ones — a product the
+ * records had at nothing that turns up on the shelf is counted, gets a line,
+ * and stays in view.
+ */
+export function emptyOnRecord(item) {
+  return !item.line && Number(item.shelf_now) <= 0;
+}
+
 export function hasVariance(item) {
   if (!item.line) return false;
   if (item.tracks_units) return item.line.missing?.length > 0 || item.line.unexpected?.length > 0;
