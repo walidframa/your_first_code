@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { db, transaction } from '../db.js';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
 import { warehouseBranchId } from '../lib/branches.js';
+import { can } from '../lib/permissions.js';
 import {
   UNIT_CONDITIONS,
   UNIT_STATUSES,
@@ -76,8 +77,12 @@ router.get('/product/:productId', requireAuth, (req, res) => {
       : // `?branch=warehouse` is the warehouse's shelf, for a transfer pulled
         // from it while standing at the shop. No warehouse means no handsets.
         req.query.branch === 'warehouse'
-        ? (warehouseBranchId() ?? -1)
-        : null;
+          ? (warehouseBranchId() ?? -1)
+          : // A branch by id, for a transfer the owner sends out of a shop they
+            // are not standing at — the same people who may see every shelf.
+            /^\d+$/.test(String(req.query.branch ?? '')) && can(req.user, 'branches')
+            ? Number(req.query.branch)
+            : null;
   const units = unitsFor(product.id, status || null, shelf, onDocument);
   res.json({
     product,

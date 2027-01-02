@@ -15,6 +15,7 @@ import api from '../../api';
 import { useLive } from '../../lib/live';
 import PageHeader from '../../components/PageHeader';
 import { useBranch } from '../../context/BranchContext';
+import { useAuth } from '../../context/AuthContext';
 import {
   Badge,
   Button,
@@ -191,28 +192,48 @@ function HandsetPicker({ product, from, shelf = 'here', already, onAdd, onClose 
  */
 function SendDialog({ branches, from, warehouse = null, onClose, onSent }) {
   const toast = useToast();
+  const { can } = useAuth();
   /*
    * Where the stock comes from. Standing at a shop with a warehouse behind
    * it, the usual move is to pull from the warehouse to here — so that is
    * the default, and sending out of this shop is the other choice. Standing
    * at the warehouse itself, or with no warehouse, it is this shelf.
+   *
+   * Somebody who may see every branch may send from any of them without
+   * walking over first: the owner at the main shop calling goods back from
+   * Ashrafieh. The server holds the same line — see routes/stockTransfers.
    */
   const canPull = Boolean(warehouse && warehouse.id !== from.id);
-  const [pulling, setPulling] = useState(canPull);
-  const source = pulling ? warehouse : from;
-  const destinations = pulling
-    ? [from, ...branches.filter((b) => b.id !== from.id && b.id !== warehouse.id && b.active)]
-    : branches.filter((b) => b.id !== from.id && b.active);
+  const anywhere = can('branches');
+  const [sourceId, setSourceId] = useState(canPull ? warehouse.id : from.id);
+  const source = branches.find((b) => b.id === sourceId) || from;
+  const pulling = Boolean(warehouse) && source.id === warehouse.id && source.id !== from.id;
+  const sources = anywhere
+    ? branches.filter((b) => b.active || b.id === from.id)
+    : [from, ...(canPull ? [warehouse] : [])];
+  // "Here" first when the goods are coming this way, because that is where
+  // the person asking is standing.
+  const destinations = [
+    ...(source.id !== from.id ? [from] : []),
+    ...branches.filter((b) => b.id !== source.id && b.id !== from.id && b.active),
+  ];
 
   const [toBranchId, setToBranchId] = useState(destinations[0]?.id ?? '');
-  const choose = (pull) => {
-    setPulling(pull);
+  const choose = (id) => {
+    setSourceId(id);
     setLines([]);
     setConfirmAll(false);
-    setToBranchId(pull ? from.id : (branches.find((b) => b.id !== from.id && b.active)?.id ?? ''));
+    setToBranchId(id !== from.id ? from.id : (branches.find((b) => b.id !== from.id && b.active)?.id ?? ''));
   };
-  /* The figure that matters: what is on the shelf the stock is leaving. */
-  const shelfOf = (p) => (pulling ? (p.warehouse_stock ?? 0) : p.stock);
+  /* The figure that matters: what is on the shelf the stock is leaving. With
+     every shelf in hand it is read off the source's own entry; otherwise it is
+     the warehouse figure or this shelf's, which is all the list carries. */
+  const shelfOf = (p) =>
+    anywhere
+      ? (p.stock_by_branch?.find((b) => b.branch_id === source.id)?.stock ?? 0)
+      : pulling
+        ? (p.warehouse_stock ?? 0)
+        : p.stock;
   const [note, setNote] = useState('');
   const [search, setSearch] = useState('');
   const [products, setProducts] = useState([]);
@@ -227,7 +248,11 @@ function SendDialog({ branches, from, warehouse = null, onClose, onSent }) {
   const [confirmAll, setConfirmAll] = useState(false);
 
   useEffect(() => {
-    api.get('/products', { params: { activeOnly: 'true' } }).then((res) => setProducts(res.data.products));
+    // Every shelf at once for somebody who may send from any of them.
+    api
+      .get('/products', { params: { activeOnly: 'true', ...(anywhere ? { shelves: 'every' } : {}) } })
+      .then((res) => setProducts(res.data.products));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   /* What the button is about to move, as far as this screen can see it. The
@@ -236,7 +261,7 @@ function SendDialog({ branches, from, warehouse = null, onClose, onSent }) {
   const onTheShelf = useMemo(
     () => products.filter((p) => !p.wallet_id && shelfOf(p) > 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [products, pulling],
+    [products, sourceId],
   );
   const unitsOnTheShelf = onTheShelf.reduce((n, p) => n + shelfOf(p), 0);
 
@@ -258,7 +283,7 @@ function SendDialog({ branches, from, warehouse = null, onClose, onSent }) {
       )
       .slice(0, 6);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [products, search, lines, pulling]);
+  }, [products, search, lines, sourceId]);
 
   /* The model whose handsets are being chosen, if any. */
   const [picking, setPicking] = useState(null);
@@ -378,8 +403,8 @@ function SendDialog({ branches, from, warehouse = null, onClose, onSent }) {
       toast(
         everything
           ? `${sent.reference} sent · ${moved} item${moved === 1 ? '' : 's'}`
-          : pulling && Number(toBranchId) === from.id
-            ? `${sent.reference} sent from ${warehouse.name} — receive it when the boxes arrive`
+          : source.id !== from.id && Number(toBranchId) === from.id
+            ? `${sent.reference} sent from ${source.name} — receive it when the boxes arrive`
             : `${sent.reference} sent`,
       );
       onSent();
@@ -399,20 +424,24 @@ function SendDialog({ branches, from, warehouse = null, onClose, onSent }) {
     <Modal
       open
       onClose={onClose}
-      title={pulling ? 'Pull from the warehouse' : 'Send stock'}
+      title={pulling ? 'Pull from the warehouse' : source.id === from.id ? 'Send stock' : `Move stock from ${source.name}`}
       subtitle={`Out of ${source.name}`}
       size="full"
     >
       <form onSubmit={submit} className="space-y-4">
-        {canPull && (
+        {sources.length > 1 && (
           <Select
             label="From where"
             name="fromBranchId"
-            value={pulling ? 'warehouse' : 'here'}
-            onChange={(e) => choose(e.target.value === 'warehouse')}
+            value={source.id}
+            onChange={(e) => choose(Number(e.target.value))}
           >
-            <option value="warehouse">{warehouse.name} — the warehouse</option>
-            <option value="here">{from.name} — here</option>
+            {sources.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+                {b.id === from.id ? ' — here' : warehouse && b.id === warehouse.id ? ' — the warehouse' : ''}
+              </option>
+            ))}
           </Select>
         )}
         <Select
@@ -426,7 +455,7 @@ function SendDialog({ branches, from, warehouse = null, onClose, onSent }) {
           {destinations.map((b) => (
             <option key={b.id} value={b.id}>
               {b.name}
-              {pulling && b.id === from.id ? ' — here' : ''}
+              {b.id === from.id ? ' — here' : ''}
             </option>
           ))}
         </Select>
@@ -495,7 +524,7 @@ function SendDialog({ branches, from, warehouse = null, onClose, onSent }) {
                     </span>
                     <span className="flex shrink-0 items-center gap-2">
                       <span className="tnum text-xs text-slate-500">
-                        {shelfOf(p)} {pulling ? 'there' : 'here'}
+                        {shelfOf(p)} {source.id === from.id ? 'here' : 'there'}
                       </span>
                       {i === highlight && <CornerDownLeft size={13} className="text-brand-600" />}
                     </span>
@@ -582,7 +611,7 @@ function SendDialog({ branches, from, warehouse = null, onClose, onSent }) {
           * from the shelf, because a phone is not a quantity.
           */}
         {onTheShelf.length > 0 &&
-          !pulling &&
+          source.id === from.id &&
           (confirmAll ? (
             <div className="rounded-xl bg-amber-50 px-3 py-2.5">
               <p className="text-sm text-amber-900">
@@ -622,9 +651,11 @@ function SendDialog({ branches, from, warehouse = null, onClose, onSent }) {
         <Input label="Note (optional)" name="note" value={note} onChange={(e) => setNote(e.target.value)} />
 
         <p className="rounded-xl bg-amber-50 px-3 py-2.5 text-sm text-amber-800">
-          {pulling
-            ? `This leaves the ${warehouse.name} shelf as soon as you send it, and only lands here when you receive it under “On the way”. In between, it is in the car — counted at neither end, so it cannot be sold twice.`
-            : 'This leaves the shelf here as soon as you send it, and only lands at the other branch when somebody there receives it. In between, it is in the car — counted at neither end, so it cannot be sold twice.'}
+          {source.id !== from.id && Number(toBranchId) === from.id
+            ? `This leaves the ${source.name} shelf as soon as you send it, and only lands here when you receive it under “On the way”. In between, it is in the car — counted at neither end, so it cannot be sold twice.`
+            : source.id === from.id
+              ? 'This leaves the shelf here as soon as you send it, and only lands at the other branch when somebody there receives it. In between, it is in the car — counted at neither end, so it cannot be sold twice.'
+              : `This leaves the ${source.name} shelf as soon as you send it, and only lands at the other branch when somebody there receives it. In between, it is in the car — counted at neither end, so it cannot be sold twice.`}
         </p>
 
         {error && <p className="text-sm text-red-600">{error}</p>}
@@ -644,7 +675,7 @@ function SendDialog({ branches, from, warehouse = null, onClose, onSent }) {
         <HandsetPicker
           product={picking}
           from={source}
-          shelf={pulling ? 'warehouse' : 'here'}
+          shelf={pulling ? 'warehouse' : source.id === from.id ? 'here' : String(source.id)}
           already={chosenUnits}
           onAdd={(units) => addHandsets(picking, units)}
           onClose={() => setPicking(null)}

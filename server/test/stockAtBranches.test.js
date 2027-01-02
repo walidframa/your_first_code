@@ -284,6 +284,27 @@ test('a transfer out of Ashrafieh leaves at once, arrives when received, and com
   await expectShelves(p.sku, { main: 3, ash: 6 }, 'called off: back on the Ashrafieh shelf');
 });
 
+test('the owner calls goods back from Ashrafieh without standing there', async () => {
+  const p = await makeProduct(5, ash.id);
+  // Standing at the main shop, naming Ashrafieh as where it comes from.
+  const sent = ok(
+    await req(
+      'POST',
+      '/stock-transfers',
+      { fromBranchId: ash.id, toBranchId: main.id, items: [{ productId: p.id, quantity: 2 }] },
+      main.id,
+    ),
+    201,
+  ).transfer;
+  assert.equal(sent.from_branch_id, ash.id);
+  await expectShelves(p.sku, { main: 0, ash: 3 }, 'off Ashrafieh the moment it is sent');
+  ok(await req('POST', `/stock-transfers/${sent.id}/receive`, {}, main.id));
+  await expectShelves(p.sku, { main: 2, ash: 3 }, 'and on the main shelf once received there');
+  // The handsets of a shop you are not standing at can be listed for the same move.
+  const listed = ok(await req('GET', `/units/product/${p.id}?branch=${ash.id}`, null, main.id));
+  assert.ok(Array.isArray(listed.units));
+});
+
 test('a handset bought in at Ashrafieh stands there, moves by IMEI, sells where it stands and comes back there', async () => {
   const phone = await makeProduct(0, ash.id, { tracks_units: true, price: 300, cost: 200 });
   const taken = ok(
